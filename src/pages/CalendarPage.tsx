@@ -9,7 +9,9 @@ import { Settings2 } from "lucide-react";
 import { RevenueSettingsForm } from "@/components/modules/RevenueSettingsForm";
 import OnlineGameBookingConfig from "@/pages/RoomDeviceConnections/OnlineGameBookingConfig";
 import DeviceAuthorizationConfig from "@/pages/RoomDeviceConnections/DeviceAuthorizationConfig";
+import RoomSelectionPinSettings from "@/pages/RoomDeviceConnections/RoomSelectionPinSettings";
 import TvReleaseConfig from "@/pages/RoomDeviceConnections/TvReleaseConfig";
+import ControlDownload from "@/pages/RoomDeviceConnections/ControlDownload";
 import ShiftReminderSettings from "@/components/modules/ShiftReminderSettings";
 import WebPushStatus from "@/components/modules/WebPushStatus";
 
@@ -82,6 +84,8 @@ function CalendarPage() {
       />
       <OnlineGameBookingConfig />
       <DeviceAuthorizationConfig />
+      <RoomSelectionPinSettings />
+      <ControlDownload />
       <TvReleaseConfig />
       <WebPushStatus />
       <ShiftReminderSettings />
