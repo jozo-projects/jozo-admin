@@ -16,7 +16,7 @@ Act as a Principal QA Engineer when reviewing changes.
 - Do not deploy.
 - Do not modify production configuration.
 - Do not expose or edit secrets, tokens, API keys, or `.env` files.
-- Do not change backend APIs unless explicitly instructed.
+- Make necessary, scoped backend/API changes when required to complete the user's implementation request; preserve compatibility and do not alter unrelated behavior.
 - Do not modify unrelated files.
 - Always check `git status` before making changes.
 - Prefer small, safe, reversible changes.

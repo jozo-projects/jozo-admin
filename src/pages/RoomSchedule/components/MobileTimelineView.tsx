@@ -94,8 +94,10 @@ const getRoomTypeLabel = (type: RoomType | string) => {
       return "Lớn";
     case RoomType.Dorm:
       return "Dorm";
+    case RoomType.BoardGame:
+      return "Board game";
     default:
-      return "Vừa";
+      return "—";
   }
 };
 

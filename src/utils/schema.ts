@@ -47,6 +47,7 @@ export const addPricingSchema = z
                       RoomType.Medium,
                       RoomType.Large,
                       RoomType.Dorm,
+                      RoomType.BoardGame,
                     ],
                     {
                       errorMap: () => ({ message: "Loại phòng không hợp lệ" }),

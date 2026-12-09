@@ -23,12 +23,13 @@ import Typography from "@/components/ui/typography";
 import { RoomStatus, RoomType } from "@/constants/enum";
 import PATHS from "@/constants/paths";
 import { useToast } from "@/hooks/use-toast";
+import { useGetRoomTypes } from "@/hooks/room-type";
 import { Select } from "@radix-ui/react-select";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { roomStatusOptions, roomTypeOptions } from "../constants";
+import { roomStatusOptions } from "../constants";
 import { RoomService, toggleRoomService } from "./roomServices";
 
 // FormValues đồng bộ với IRoom tối giản
@@ -36,7 +37,7 @@ type FormValues = {
   services?: RoomService[];
   roomId: number;
   roomName: string;
-  roomType: RoomType;
+  roomType: RoomType | "";
   maxCapacity: number;
   description?: string;
   status: RoomStatus;
@@ -51,12 +52,18 @@ function UpsertRoomPage() {
   });
   const id = roomParams?.id ?? "";
   const title = id ? "Edit room" : "New room";
+  const { data: roomTypesResponse, isLoading: isLoadingRoomTypes, isError: isRoomTypesError, refetch: refetchRoomTypes } = useGetRoomTypes();
+  const roomTypes = roomTypesResponse?.data?.result ?? [];
+  const duplicateRoomTypeCodes = new Set(
+    roomTypes.filter((item, index) => roomTypes.findIndex((other) => other.type === item.type) !== index).map((item) => item.type),
+  );
+  const uniqueRoomTypes = roomTypes.filter((item, index) => roomTypes.findIndex((other) => other.type === item.type) === index);
 
   const form = useForm<FormValues>({
     defaultValues: {
       roomId: 1,
       roomName: "",
-      roomType: RoomType.Medium,
+      roomType: "",
       maxCapacity: 1,
       description: "",
       status: RoomStatus.Available,
@@ -112,6 +119,14 @@ function UpsertRoomPage() {
   });
 
   const onSubmit = async (values: FormValues) => {
+    if (!values.roomType || !roomTypes.some((type) => type.type === values.roomType) || isRoomTypesError) {
+      form.setError("roomType", { message: "Vui lòng chọn loại phòng có trong danh sách" });
+      return;
+    }
+    if (duplicateRoomTypeCodes.has(values.roomType)) {
+      form.setError("roomType", { message: "Mã loại phòng bị trùng, không thể xác định giá. Vui lòng sửa cấu hình loại phòng." });
+      return;
+    }
     if ((!id || values.services !== undefined) && !values.services?.length) {
       form.setError("services", { message: "Chọn ít nhất một dịch vụ" });
       return;
@@ -195,7 +210,7 @@ function UpsertRoomPage() {
                 <Select
                   onValueChange={field.onChange}
                   value={field.value}
-                  defaultValue={field.value}
+                  disabled={isLoadingRoomTypes || isRoomTypesError || roomTypes.length === 0}
                 >
                   <FormControl>
                     <SelectTrigger>
@@ -203,13 +218,18 @@ function UpsertRoomPage() {
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent>
-                    {roomTypeOptions.map((option) => (
-                      <SelectItem value={option.value} key={option.label}>
-                        {option.label}
+                    {uniqueRoomTypes.map((option) => (
+                      <SelectItem value={option.type} key={option.type} disabled={duplicateRoomTypeCodes.has(option.type)}>
+                        {duplicateRoomTypeCodes.has(option.type) ? `Mã ${option.type} bị trùng` : option.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                {duplicateRoomTypeCodes.size > 0 && <p className="text-sm text-destructive">Các loại phòng trùng mã không thể chọn hoặc lưu vì dùng chung mã giá. Vui lòng sửa cấu hình loại phòng trước.</p>}
+                {isLoadingRoomTypes && <p className="text-sm text-muted-foreground">Đang tải loại phòng...</p>}
+                {isRoomTypesError && <p className="text-sm text-destructive">Không thể tải loại phòng. <button type="button" className="underline" onClick={() => refetchRoomTypes()}>Thử lại</button></p>}
+                {!isLoadingRoomTypes && !isRoomTypesError && roomTypes.length === 0 && <p className="text-sm text-muted-foreground">Chưa có loại phòng. Vui lòng tạo loại phòng trước.</p>}
+                {!isLoadingRoomTypes && !isRoomTypesError && field.value && !roomTypes.some((type) => type.type === field.value) && <p className="text-sm text-destructive">Loại phòng hiện tại ({field.value}) không còn trong danh sách. Vui lòng chọn loại khác.</p>}
                 <FormMessage />
               </FormItem>
             )}
@@ -226,6 +246,7 @@ function UpsertRoomPage() {
                   {([
                     ["singing", "Hát"],
                     ["gaming", "Chơi game"],
+                    ["board-game", "Board game"],
                   ] as const).map(([value, label]) => (
                     <label key={value} className="flex items-center gap-2 text-sm">
                       <input type="checkbox" checked={field.value?.includes(value) ?? false} onChange={(event) => field.onChange(toggleRoomService(field.value, value, event.target.checked))} />
@@ -285,7 +306,7 @@ function UpsertRoomPage() {
 
           {/* Nút Submit */}
           <div className="mt-2 flex justify-end border-t pt-5">
-            <Button className="w-full sm:w-auto" type="submit" disabled={isCreating || isUpdating}>
+            <Button className="w-full sm:w-auto" type="submit" disabled={isCreating || isUpdating || isLoadingRoomTypes || isRoomTypesError || roomTypes.length === 0}>
               {isCreating || isUpdating
                 ? "Loading..."
                 : id

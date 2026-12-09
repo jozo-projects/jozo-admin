@@ -12,7 +12,7 @@ interface ITimeSlot {
 }
 
 interface IRoom {
-  services?: ("singing" | "gaming")[];
+  services?: ("singing" | "gaming" | "board-game")[];
   _id?: ObjectId;
   roomId: number;
   roomName: string;

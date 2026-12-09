@@ -37,6 +37,7 @@ export enum RoomType {
   Medium = "medium",
   Large = "large",
   Dorm = "dorm",
+  BoardGame = "board_game",
 }
 
 /**

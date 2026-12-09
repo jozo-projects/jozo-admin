@@ -9,6 +9,7 @@ const roomTypeOptions = [
   { value: RoomType.MEDIUM, label: "Medium Room" },
   { value: RoomType.LARGE, label: "Large Room" },
   { value: RoomType.DORM, label: "Dorm" },
+  { value: RoomType.BOARD_GAME, label: "Board game" },
 ];
 
 /**

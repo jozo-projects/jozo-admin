@@ -49,6 +49,7 @@ import { useGetStandardPromotions } from "@/hooks/promotion";
 import useAuth from "@/hooks/useAuth";
 import {
   getRoomTypeForBooking,
+  getRoomTypeForScheduleCreation,
   getRoomTypeLabel,
   isScheduleRoomTypeEditable,
   normalizeRoomType,
@@ -123,7 +124,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
   selectedDate = new Date(),
 }) => {
   const requirePeopleCount =
-    !scheduleId && !!room && room.roomType !== RoomType.Dorm;
+    !scheduleId && !!room && normalizeRoomType(room.roomType) !== RoomType.Dorm && normalizeRoomType(room.roomType) !== RoomType.BoardGame;
   const scheduleSchema = useMemo(
     () => buildScheduleSchema(requirePeopleCount),
     [requirePeopleCount],
@@ -295,7 +296,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
   useEffect(() => {
     if (!scheduleId && room && isOpen) {
-      setValue("roomType", room.roomType);
+      setValue("roomType", normalizeRoomType(room.roomType));
       setValue("activityType", room.roomType === RoomType.Dorm ? "nintendo-switch" : "music-box");
       setValue("peopleCount", undefined);
       setValue("use4Mic", false);
@@ -327,10 +328,10 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
     prevPeopleCountRef.current = count;
 
-    if (count >= 1 && room && room.roomType !== RoomType.Dorm) {
+    if (!scheduleId && count >= 1 && room && normalizeRoomType(room.roomType) !== RoomType.Dorm && normalizeRoomType(room.roomType) !== RoomType.BoardGame) {
       setValue("roomType", getRoomTypeForBooking(effectiveUse4Mic));
     }
-  }, [peopleCountValue, use4MicValue, room, setValue]);
+  }, [peopleCountValue, use4MicValue, room, scheduleId, setValue]);
 
   // Reset init khi đóng modal để lần mở sau lấy đúng ngày/giờ hiện tại
   useEffect(() => {
@@ -431,11 +432,9 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
     const { startTimeISO, endTimeISO } = buildScheduleTimes(values);
 
-    let bookingRoomType = values.roomType;
-
-    if (room.roomType !== RoomType.Dorm && values.peopleCount) {
-      bookingRoomType = getRoomTypeForBooking(!!values.use4Mic);
-    }
+    const bookingRoomType = getRoomTypeForScheduleCreation(
+      room.roomType, values.roomType, values.peopleCount, !!values.use4Mic,
+    );
 
     const scheduleData: ICreateRoomScheduleRequest = {
       roomId: room._id,
@@ -524,7 +523,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
       : "Hôm nay";
 
   const showPeopleFields =
-    !scheduleId && !!room && room.roomType !== RoomType.Dorm;
+    !scheduleId && !!room && normalizeRoomType(room.roomType) !== RoomType.Dorm && normalizeRoomType(room.roomType) !== RoomType.BoardGame;
 
   return (
     <>

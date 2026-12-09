@@ -111,6 +111,7 @@ interface BillData {
   birthday?: BirthdaySnapshot;
   _id?: string;
   totalAmount?: number;
+  promotionDiscountAmount?: number;
   roomTotal?: number;
   fnbTotal?: number;
   items?: BillItem[];
@@ -794,7 +795,6 @@ const ProcessInUseModal: React.FC<ProcessInUseModalProps> = ({
     totalAmount,
     roomTotal,
     createdAt,
-    fnbTotal,
     paymentMethod = PaymentMethod.BankTransfer,
     note,
     gift,
@@ -1883,24 +1883,7 @@ const ProcessInUseModal: React.FC<ProcessInUseModalProps> = ({
 
                       {/* Tính toán giá gốc */}
                       {(() => {
-                        let originalTotal = (roomTotal || 0) + (fnbTotal || 0);
-
-                        if (originalTotal === 0 && items && items.length > 0) {
-                          originalTotal = items.reduce(
-                            (sum, item) => sum + item.price * item.quantity,
-                            0,
-                          );
-                        }
-
-                        if (originalTotal === 0 && totalAmount) {
-                          originalTotal = totalAmount;
-                        }
-
-                        const promotionDiscountAmount = appliedPromotion
-                          ? (originalTotal *
-                              (appliedPromotion.discountPercentage || 0)) /
-                            100
-                          : 0;
+                        const promotionDiscountAmount = billResult.promotionDiscountAmount;
 
                         // Tổng cuối cùng: sử dụng totalAmount từ API (đã được tính sẵn)
                         const finalTotal = totalAmount || 0;
@@ -1921,7 +1904,7 @@ const ProcessInUseModal: React.FC<ProcessInUseModalProps> = ({
                             )}
                             {/* Giảm giá promotion (nếu có) */}
                             {appliedPromotion &&
-                              promotionDiscountAmount > 0 && (
+                              promotionDiscountAmount !== undefined && promotionDiscountAmount > 0 && (
                                 <div className="flex justify-between">
                                   <span className="text-muted-foreground">
                                     Giảm {appliedPromotion.name} (

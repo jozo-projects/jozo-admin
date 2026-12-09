@@ -36,6 +36,8 @@ export const getRoomTypeLabel = (type?: string | RoomType | null) => {
       return "Nhỏ";
     case RoomType.Dorm:
       return "Dorm";
+    case RoomType.BoardGame:
+      return "Board game";
     default:
       return "—";
   }
@@ -45,6 +47,18 @@ export const getRoomTypeForBooking = (
   use4Mic: boolean,
 ): RoomType.Medium | RoomType.Large =>
   use4Mic ? RoomType.Large : RoomType.Medium;
+
+export const getRoomTypeForScheduleCreation = (
+  physicalType: RoomType | string,
+  selectedType: RoomType | undefined,
+  peopleCount: number | undefined,
+  use4Mic: boolean,
+): RoomType | undefined => {
+  const normalized = normalizeRoomType(physicalType);
+  if (normalized === RoomType.BoardGame) return RoomType.BoardGame;
+  if (normalized !== RoomType.Dorm && peopleCount) return getRoomTypeForBooking(use4Mic);
+  return selectedType ?? normalized;
+};
 
 export const getScheduleTimelineLabel = (
   roomName: string,

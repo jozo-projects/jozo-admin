@@ -35,6 +35,7 @@ const roomTypeOptions = [
   { value: RoomType.Medium, label: "Medium" },
   { value: RoomType.Large, label: "Large" },
   { value: RoomType.Dorm, label: "Dorm" },
+  { value: RoomType.BoardGame, label: "Board game" },
 ];
 
 const formSchema = z.object({
