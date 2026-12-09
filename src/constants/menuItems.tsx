@@ -92,7 +92,7 @@ const MENU_ITEMS: MenuItem[] = [
     title: "Cài đặt chung",
     url: PATHS.CALENDAR,
     icon: Settings2,
-    roles: ADMIN_ONLY,
+    roles: STAFF_AND_ADMIN,
     section: "settings",
   },
   {

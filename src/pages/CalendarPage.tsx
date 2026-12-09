@@ -14,8 +14,9 @@ import TvReleaseConfig from "@/pages/RoomDeviceConnections/TvReleaseConfig";
 import ControlDownload from "@/pages/RoomDeviceConnections/ControlDownload";
 import ShiftReminderSettings from "@/components/modules/ShiftReminderSettings";
 import WebPushStatus from "@/components/modules/WebPushStatus";
+import { useIsAdmin } from "@/hooks/usePermission";
 
-function CalendarPage() {
+function AdminSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -76,16 +77,10 @@ function CalendarPage() {
   };
 
   return (
-    <Page>
-      <PageHeader
-        title="Cài đặt chung"
-        description="Quản lý các cài đặt chung của Jozo"
-        icon={Settings2}
-      />
+    <>
       <OnlineGameBookingConfig />
       <DeviceAuthorizationConfig />
       <RoomSelectionPinSettings />
-      <ControlDownload />
       <TvReleaseConfig />
       <WebPushStatus />
       <ShiftReminderSettings />
@@ -102,6 +97,21 @@ function CalendarPage() {
           </CardContent>
         </Card>
       </Spin>
+    </>
+  );
+}
+
+function CalendarPage() {
+  const isAdmin = useIsAdmin();
+  return (
+    <Page>
+      <PageHeader
+        title="Cài đặt chung"
+        description={isAdmin ? "Quản lý các cài đặt chung của Jozo" : "Tải và cài Jozo Control cho tablet"}
+        icon={Settings2}
+      />
+      <ControlDownload />
+      {isAdmin && <AdminSettings />}
     </Page>
   );
 }

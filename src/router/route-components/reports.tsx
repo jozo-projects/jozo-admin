@@ -18,9 +18,9 @@ const RetailSalesPage = lazy(
 );
 
 export const CalendarRoute = () => (
-  <AdminRoute>
+  <AdminStaffRoute>
     <CalendarPage />
-  </AdminRoute>
+  </AdminStaffRoute>
 );
 
 export const PriceRoute = () => (
