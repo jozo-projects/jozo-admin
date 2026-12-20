@@ -1,7 +1,15 @@
 import http from "@/utils/http";
 
 export type AuthorizationClientType = "video" | "control";
+export interface AuthorizationLocation {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  capturedAt: string;
+}
 export interface ActiveAuthorization {
+  deviceName?: string;
+  location?: AuthorizationLocation;
   id: string;
   roomId: number;
   roomName: string;

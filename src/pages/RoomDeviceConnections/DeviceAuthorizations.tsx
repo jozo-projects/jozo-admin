@@ -14,6 +14,21 @@ function remainingSeconds(expiresAt: string, now: number) {
   return Number.isFinite(expiry) ? Math.max(0, Math.ceil((expiry - now) / 1000)) : 0;
 }
 
+function EnrollmentLocation({ location }: Pick<ActiveAuthorization, "location">) {
+  if (!location || !Number.isFinite(location.latitude) || Math.abs(location.latitude) > 90 ||
+    !Number.isFinite(location.longitude) || Math.abs(location.longitude) > 180 ||
+    !Number.isFinite(location.accuracy) || location.accuracy < 0 ||
+    typeof location.capturedAt !== "string" || !Number.isFinite(Date.parse(location.capturedAt))) {
+    return <p className="text-muted-foreground">Chưa có vị trí</p>;
+  }
+  return <div className="text-muted-foreground">
+    <p>Vị trí lúc gửi yêu cầu · ±{Math.ceil(location.accuracy)} m</p>
+    <p><time dateTime={location.capturedAt}>{new Date(location.capturedAt).toLocaleString("vi-VN")}</time>{" · "}
+      <a className="underline underline-offset-2" href={`https://www.google.com/maps?q=${location.latitude},${location.longitude}`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Mở bản đồ</a>
+    </p>
+  </div>;
+}
+
 export default function DeviceAuthorizations() {
   const { toast } = useToast();
   const [now, setNow] = useState(Date.now());
@@ -77,14 +92,14 @@ export default function DeviceAuthorizations() {
             const active = data.active.find((item) => item.roomId === pending.roomId && item.clientType === pending.clientType);
             const seconds = remainingSeconds(pending.expiresAt, now);
             return <div key={pending.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
-              <div className="min-w-0"><p className="font-medium">{pending.roomName || `Phòng ${pending.roomId}`} · {pending.clientType}</p><p className="break-all text-muted-foreground">Mã yêu cầu: {pending.id}</p><p className={seconds ? "text-muted-foreground" : "text-destructive"}>{seconds ? `Còn ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Đã hết hạn"}</p></div>
+              <div className="min-w-0"><p className="font-medium">{pending.roomName || `Phòng ${pending.roomId}`} · {pending.clientType}</p><p>{pending.deviceName || pending.clientType}</p><EnrollmentLocation location={pending.location} /><p className="break-all text-muted-foreground">Mã yêu cầu: {pending.id}</p><p className={seconds ? "text-muted-foreground" : "text-destructive"}>{seconds ? `Còn ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Đã hết hạn"}</p></div>
               <Button size="sm" disabled={busy || query.isError || !seconds} onClick={() => active ? setConfirmation({ kind: "replace", pending, active }) : void perform({ kind: "approve", pending, expectedActiveId: null })}>{active ? "Thay thế quyền" : "Duyệt"}</Button>
             </div>;
           })}
         </section>
         <section className="space-y-2"><h3 className="font-semibold">Quyền đang cấp ({data.active.length})</h3>
           {data.active.length === 0 && <p className="text-sm text-muted-foreground">Chưa có quyền đang cấp.</p>}
-          {data.active.map((active) => <div key={active.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"><div className="min-w-0"><p className="font-medium">{active.roomName || `Phòng ${active.roomId}`} · {active.clientType}</p><p className="break-all text-muted-foreground">Mã quyền: {active.id}</p></div><Button variant="outline" size="sm" disabled={busy || query.isError} onClick={() => setConfirmation({ kind: "revoke", active })}>Thu hồi</Button></div>)}
+          {data.active.map((active) => <div key={active.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"><div className="min-w-0"><p className="font-medium">{active.roomName || `Phòng ${active.roomId}`} · {active.clientType}</p><p>{active.deviceName || active.clientType}</p><EnrollmentLocation location={active.location} /><p className="break-all text-muted-foreground">Mã quyền: {active.id}</p></div><Button variant="outline" size="sm" disabled={busy || query.isError} onClick={() => setConfirmation({ kind: "revoke", active })}>Thu hồi</Button></div>)}
         </section>
       </>}
     </CardContent>

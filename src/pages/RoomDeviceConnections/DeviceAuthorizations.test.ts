@@ -41,6 +41,40 @@ async function render(snapshot: object) {
   await flush();
 }
 describe("device authorization management", () => {
+  it("shows enrollment location, accuracy, capture time and safe map links without changing approval payload", async () => {
+    const location = { latitude: 10.8231, longitude: 106.6297, accuracy: 25, capturedAt: "2026-12-18T03:00:00.000Z" };
+    await render({ pending: [{ ...pending, location }], active: [{ ...active, location }], truncated: false });
+    const links = [...container.querySelectorAll<HTMLAnchorElement>("a")];
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.href).toBe("https://www.google.com/maps?q=10.8231,106.6297");
+      expect(link.target).toBe("_blank");
+      expect(link.rel).toContain("noopener");
+    }
+    expect(container.textContent).toContain("±25 m");
+    expect(container.querySelector("time")?.dateTime).toBe(location.capturedAt);
+    expect(container.textContent).toContain("Vị trí lúc gửi yêu cầu");
+    await click("Thay thế quyền"); await click("Xác nhận");
+    expect(mocks.approve).toHaveBeenCalledWith({ id: pending.id, roomId: 1, clientType: "video", expectedActiveId: active.id });
+  });
+  it("shows missing location for legacy devices and never builds links from malformed metadata", async () => {
+    await render({ pending: [{ ...pending, location: { latitude: 100, longitude: 0, accuracy: 0, capturedAt: "bad" } }], active: [active], truncated: false });
+    expect(container.textContent?.match(/Chưa có vị trí/g)).toHaveLength(2);
+    expect(container.querySelector("a")).toBeNull();
+  });
+  it("renders untrusted device names as text", async () => {
+    await render({ pending: [{ ...pending, deviceName: '<img src=x onerror="alert(1)">' }], active: [], truncated: false });
+    expect(container.textContent).toContain('<img src=x onerror="alert(1)">');
+    expect(container.querySelector("img")).toBeNull();
+  });
+  it("shows device names for pending and approved devices without changing approval identity", async () => {
+    await render({ pending: [{ ...pending, deviceName: "Samsung SM-X200" }], active: [{ ...active, deviceName: "Sony BRAVIA" }], truncated: false });
+    expect(container.textContent).toContain("Samsung SM-X200");
+    expect(container.textContent).toContain("Sony BRAVIA");
+    await click("Thay thế quyền");
+    await click("Xác nhận");
+    expect(mocks.approve).toHaveBeenCalledWith({ id: pending.id, roomId: 1, clientType: "video", expectedActiveId: active.id });
+  });
   it("uses server expiry and disables expired or invalid requests", async () => {
 
     await render({ pending: [{ ...pending, expiresAt: "2020-01-01T00:00:00Z" }], active: [], truncated: false });
