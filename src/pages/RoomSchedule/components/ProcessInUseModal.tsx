@@ -953,7 +953,6 @@ const ProcessInUseModal: React.FC<ProcessInUseModalProps> = ({
       // Bước 2: bắt buộc chuyển schedule sang finished.
       // Dùng mutateAsync để nếu PUT lỗi thì không đóng modal và hiện lỗi rõ ràng.
       const updateData: Partial<IRoomSchedule> = {
-        ...schedule,
         status: RoomStatus.Finished,
         endTime: actualEndTime,
         startTime: actualStartTime,
