@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared";
+import { RoleChangeButton } from "@/components/shared/RoleChangeButton";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Plus, Search, Users } from "lucide-react";
@@ -34,6 +35,8 @@ const StaffManagementPage = () => {
     users,
     isLoadingUsers,
     deleteUser,
+    updateUser,
+    isUpdatingUser,
     isDeletingUser,
     pagination,
   } =
@@ -173,6 +176,7 @@ const StaffManagementPage = () => {
                   >
                     Chỉnh sửa
                   </Button>
+                  <RoleChangeButton user={user} updateUser={updateUser} pending={isUpdatingUser} />
                   <Button
                     variant="destructive"
                     size="sm"
