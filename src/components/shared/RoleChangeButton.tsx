@@ -18,9 +18,9 @@ type Props = {
 
 export function RoleChangeButton({ user, updateUser, pending, onChanged }: Props) {
   const isAdmin = useIsAdmin();
-  if (!isAdmin || !user._id || (user.role !== Role.Member && user.role !== Role.Staff)) return null;
+  const promote = user.role === Role.User || user.role === Role.Member;
+  if (!isAdmin || !user._id || (!promote && user.role !== Role.Staff)) return null;
 
-  const promote = user.role === Role.Member;
   const target = promote ? "nhân viên" : "thành viên";
   const identity = [user.name || user.full_name, user.username, user.phone_number]
     .filter(Boolean).join(" · ") || user._id;

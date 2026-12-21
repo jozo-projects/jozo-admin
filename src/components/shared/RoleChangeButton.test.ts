@@ -8,7 +8,7 @@ import { RoleChangeButton } from './RoleChangeButton';
 const auth = vi.hoisted(() => ({ admin: true }));
 vi.mock('@/hooks/usePermission', () => ({ useIsAdmin: () => auth.admin }));
 
-it('only allows admins to confirm an exact member/staff transition', async () => {
+it('only allows admins to promote users and members or return staff to membership', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -28,11 +28,13 @@ it('only allows admins to confirm an exact member/staff transition', async () =>
   };
   try {
     auth.admin = false;
+    expect(await render(Role.User)).toBeNull();
     expect(await render(Role.Member)).toBeNull();
+    expect(await render(Role.Staff)).toBeNull();
     auth.admin = true;
     expect(await render(Role.Admin)).toBeNull();
-    expect(await render(Role.User)).toBeNull();
-    for (const [from, to] of [[Role.Member, Role.Staff], [Role.Staff, Role.Member]]) {
+    for (const [from, to] of [[Role.User, Role.Staff], [Role.Member, Role.Staff], [Role.Staff, Role.Member]]) {
+      expect((await render(from))?.textContent).toBe(to === Role.Staff ? 'Chuyển thành nhân viên' : 'Chuyển thành thành viên');
       expect((await render(from, true))?.disabled).toBe(true);
       const button = await render(from);
       await act(async () => button!.click());
