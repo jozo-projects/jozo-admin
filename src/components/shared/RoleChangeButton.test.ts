@@ -13,6 +13,7 @@ it('only allows admins to confirm an exact member/staff transition', async () =>
   const host = document.createElement('div');
   const root = createRoot(host);
   const updateUser = vi.fn();
+  const onChanged = vi.fn();
   document.body.append(host);
   const dialog = () => document.querySelector('[role="alertdialog"]');
   const choose = async (label: string) => {
@@ -21,7 +22,7 @@ it('only allows admins to confirm an exact member/staff transition', async () =>
   };
   const render = async (role: Role, pending = false) => {
     await act(async () => root.render(createElement(RoleChangeButton, {
-      user: { _id: 'a', name: 'An', phone_number: '0900', role }, updateUser, pending,
+      user: { _id: 'a', name: 'An', phone_number: '0900', role }, updateUser, pending, onChanged,
     })));
     return host.querySelector('button');
   };
@@ -44,7 +45,8 @@ it('only allows admins to confirm an exact member/staff transition', async () =>
       await choose('Xác nhận');
       expect(dialog()).toBeNull();
       expect(updateUser).toHaveBeenCalledTimes(1);
-      expect(updateUser).toHaveBeenCalledWith({ id: 'a', data: { role: to } });
+      expect(updateUser).toHaveBeenCalledWith({ id: 'a', data: { role: to } }, { onSuccess: onChanged });
+      expect(onChanged).not.toHaveBeenCalled();
       updateUser.mockClear();
     }
   } finally {

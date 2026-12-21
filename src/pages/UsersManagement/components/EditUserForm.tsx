@@ -6,6 +6,7 @@ import { z } from "zod";
 import { MemberBirthdayHistory } from "@/components/modules/MemberBirthdayHistory";
 import { BirthdaySnapshotDetails } from "@/components/modules/BirthdaySnapshotDetails";
 import { MemberUsageHistory } from "@/components/modules/MemberUsageHistory";
+import { RoleChangeButton } from "@/components/shared/RoleChangeButton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -324,6 +325,14 @@ const EditUserForm = () => {
         icon={UserCog}
         showBackButton
         backUrl={PATHS.USERS_MANAGEMENT}
+        actions={user && user._id === id && (
+          <RoleChangeButton
+            user={user}
+            updateUser={updateUser}
+            pending={isUpdatingUser}
+            onChanged={() => router.navigate({ to: PATHS.USERS_MANAGEMENT })}
+          />
+        )}
       />
       <Tabs
         value={activeSection}

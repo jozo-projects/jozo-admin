@@ -13,9 +13,10 @@ type Props = {
   user: Pick<User, "_id" | "role" | "name" | "full_name" | "username" | "phone_number">;
   updateUser: ReturnType<typeof useUsers>["updateUser"];
   pending: boolean;
+  onChanged: () => void;
 };
 
-export function RoleChangeButton({ user, updateUser, pending }: Props) {
+export function RoleChangeButton({ user, updateUser, pending, onChanged }: Props) {
   const isAdmin = useIsAdmin();
   if (!isAdmin || !user._id || (user.role !== Role.Member && user.role !== Role.Staff)) return null;
 
@@ -26,7 +27,10 @@ export function RoleChangeButton({ user, updateUser, pending }: Props) {
 
   function confirmChange() {
     if (pending) return;
-    updateUser({ id: user._id, data: { role: promote ? Role.Staff : Role.Member } });
+    updateUser(
+      { id: user._id, data: { role: promote ? Role.Staff : Role.Member } },
+      { onSuccess: onChanged },
+    );
   }
 
   return (
@@ -40,7 +44,7 @@ export function RoleChangeButton({ user, updateUser, pending }: Props) {
         <AlertDialogHeader>
           <AlertDialogTitle>Chuyển thành {target}?</AlertDialogTitle>
           <AlertDialogDescription className="break-words">
-            Tài khoản <strong>{identity}</strong> sẽ {promote ? "được cấp" : "mất"} quyền nhân viên.
+            Tài khoản <strong>{identity}</strong> sẽ {promote ? "được cấp" : "mất"} quyền nhân viên. Các chỉnh sửa khác chưa lưu sẽ bị bỏ qua.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

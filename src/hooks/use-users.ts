@@ -93,7 +93,8 @@ export const useUsers = (params: UsersQueryParams = {}) => {
   const updateUserMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateUserRequest }) =>
       userApis.updateUser(id, data),
-    onSuccess: () => {
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ["user", id] });
       toast({
         title: "Thành công",
         description: "Cập nhật user thành công",

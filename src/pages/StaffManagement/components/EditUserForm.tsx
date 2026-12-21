@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { RoleChangeButton } from "@/components/shared/RoleChangeButton";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CalendarIcon, KeyRound, UserCog } from "lucide-react";
@@ -23,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { Role } from "@/constants/enum";
 import { UpdateUserRequest, User } from "@/@types/user";
+import { useIsAdmin } from "@/hooks/usePermission";
 import { useUsers } from "@/hooks/use-users";
 import { useRouter, useParams } from "@tanstack/react-router";
 import PATHS from "@/constants/paths";
@@ -115,6 +117,7 @@ type UpdateUserFormData = z.infer<typeof updateUserSchema>;
 
 const EditUserForm = () => {
   const router = useRouter();
+  const isAdmin = useIsAdmin();
   const staffParams = useParams({
     from: "/_authenticated/staff-management/$id/edit",
   });
@@ -221,7 +224,7 @@ const EditUserForm = () => {
       username: data.username,
       email: data.email || undefined,
       date_of_birth: data.date_of_birth,
-      role: data.role,
+      ...(isAdmin && form.getFieldState("role").isDirty ? { role: data.role } : {}),
       phone_number: data.phone_number,
       probationStartDate: combineDateAndTimeToIso(
         data.probationStartDate,
@@ -266,6 +269,14 @@ const EditUserForm = () => {
         icon={UserCog}
         showBackButton
         backUrl={PATHS.STAFF_MANAGEMENT}
+        actions={user && user._id === id && (
+          <RoleChangeButton
+            user={user}
+            updateUser={updateUser}
+            pending={isUpdatingUser}
+            onChanged={() => router.navigate({ to: PATHS.STAFF_MANAGEMENT })}
+          />
+        )}
       />
       <Card className="max-w-2xl mx-auto">
         <CardContent className="pt-6">
@@ -374,8 +385,9 @@ const EditUserForm = () => {
             <div className="space-y-2">
               <Label htmlFor="role">Role *</Label>
               <Select
+                disabled={!isAdmin || isUpdatingUser}
                 value={form.watch("role")}
-                onValueChange={(value) => form.setValue("role", value as Role)}
+                onValueChange={(value) => form.setValue("role", value as Role, { shouldDirty: true })}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select role" />
@@ -383,7 +395,7 @@ const EditUserForm = () => {
                 <SelectContent>
                   <SelectItem value={Role.Staff}>Staff</SelectItem>
                   <SelectItem value={Role.Admin}>Admin</SelectItem>
-                  <SelectItem value={Role.Member}>Member</SelectItem>
+                  {user.role !== Role.Staff && <SelectItem value={Role.Member}>Member</SelectItem>}
                 </SelectContent>
               </Select>
               {form.formState.errors.role && (

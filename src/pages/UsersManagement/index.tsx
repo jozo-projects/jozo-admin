@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared";
-import { RoleChangeButton } from "@/components/shared/RoleChangeButton";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -158,8 +157,6 @@ const UsersManagementPage = () => {
     isLoadingUsers,
     isFetchingUsers,
     deleteUser,
-    updateUser,
-    isUpdatingUser,
     isDeletingUser,
     pagination,
   } = useUsers({
@@ -314,7 +311,7 @@ const UsersManagementPage = () => {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex gap-2">
                       <Button
                         variant="outline"
                         size="sm"
@@ -322,7 +319,6 @@ const UsersManagementPage = () => {
                       >
                         Chỉnh sửa
                       </Button>
-                      <RoleChangeButton user={user} updateUser={updateUser} pending={isUpdatingUser} />
                       <Button
                         variant="destructive"
                         size="sm"
