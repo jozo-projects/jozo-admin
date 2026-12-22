@@ -96,6 +96,13 @@ const MENU_ITEMS: MenuItem[] = [
     section: "settings",
   },
   {
+    title: "Trợ lý Jozo",
+    url: PATHS.BOOKING_ASSISTANT,
+    icon: Sparkles,
+    roles: ADMIN_ONLY,
+    section: "settings",
+  },
+  {
     title: "Quản lý thông báo nhân viên",
     url: PATHS.MANUAL_NOTIFICATION,
     icon: BellRing,

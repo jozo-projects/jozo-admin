@@ -13,6 +13,9 @@ const RecruitmentPage = lazy(
 );
 const GiftsPage = lazy(() => import("@/pages/Gifts"));
 const GamesPage = lazy(() => import("@/pages/Games"));
+const BookingAssistantPage = lazy(() => import("@/pages/BookingAssistantPage"));
+export const BookingAssistantRoute = () => <AdminRoute><BookingAssistantPage /></AdminRoute>;
+
 const QuizPage = lazy(() => import("@/pages/QuizPage"));
 export const QuizRoute = () => <AdminRoute><QuizPage /></AdminRoute>;
 

@@ -68,6 +68,7 @@ const PATHS = {
   // games management
   GAMES: "/games",
   QUIZ: "/quiz",
+  BOOKING_ASSISTANT: "/booking-assistant",
 
   // membership config
   MEMBERSHIP_CONFIG: "/membership-config",

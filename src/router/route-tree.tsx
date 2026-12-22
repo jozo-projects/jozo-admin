@@ -58,6 +58,7 @@ import {
 } from "./route-components/music";
 import { ChangePasswordRoute, ProfileRoute } from "./route-components/account";
 import {
+  BookingAssistantRoute,
   GiftAppliedBillsRoute,
   GiftsRoute,
   GamesRoute,
@@ -290,6 +291,11 @@ const gamesRoute = createRoute({
   path: "games",
   component: GamesRoute,
 });
+const bookingAssistantRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "booking-assistant",
+  component: BookingAssistantRoute,
+});
 const quizRoute = createRoute({ getParentRoute: () => authenticatedRoute, path: "quiz", component: QuizRoute });
 const musicCategoriesRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
@@ -441,6 +447,7 @@ export const routeTree = rootRoute.addChildren([
     giftsRoute,
     gamesRoute,
     quizRoute,
+    bookingAssistantRoute,
     musicCategoriesRoute,
     musicCategoryDetailRoute,
     staffScheduleRoute,
