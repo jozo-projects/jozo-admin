@@ -40,6 +40,7 @@ export const useFnbShiftCountSaveShift = () => {
   const { toast } = useToast();
 
   return useMutation({
+    scope: { id: "fnb-shift-count-writes" },
     mutationFn: ({
       shiftNo,
       date,
@@ -75,6 +76,7 @@ export const useFnbShiftCountSaveDayItems = () => {
   const { toast } = useToast();
 
   return useMutation({
+    scope: { id: "fnb-shift-count-writes" },
     mutationFn: ({
       date,
       body,
@@ -108,6 +110,7 @@ export const useFnbShiftCountLockShift = () => {
   const { toast } = useToast();
 
   return useMutation({
+    scope: { id: "fnb-shift-count-writes" },
     mutationFn: ({
       shiftNo,
       date,
@@ -145,6 +148,7 @@ export const useFnbShiftCountUnlockShift = () => {
   const { toast } = useToast();
 
   return useMutation({
+    scope: { id: "fnb-shift-count-writes" },
     mutationFn: ({
       shiftNo,
       date,

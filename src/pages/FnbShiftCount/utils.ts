@@ -6,9 +6,20 @@ import type {
 } from "@/apis/fnbShiftCount.apis";
 import type { Dayjs } from "dayjs";
 import dayjs from "@/lib/dayjs";
-import type { FnbShiftCountFormItem, ShiftCountCellValue } from "./types";
+import type { FnbShiftCountFormItem, ShiftCountCellValue, ShiftCountView } from "./types";
 
 export const SHIFT_NUMBERS: ShiftNo[] = [1, 2, 3];
+
+/** Gợi ý ca hiện tại theo giờ Việt Nam; nhân viên vẫn có thể đổi ca. */
+export const getCurrentShiftView = (at?: Dayjs): ShiftCountView => {
+  const hour = (at ?? dayjs()).tz("Asia/Ho_Chi_Minh").hour();
+  if (hour < 1 || hour >= 19) return "3";
+  if (hour >= 14) return "2";
+  return "1";
+};
+
+export const getVisibleShifts = (view: ShiftCountView): ShiftNo[] =>
+  view === "all" ? SHIFT_NUMBERS : view === "day" ? [] : [Number(view) as ShiftNo];
 
 /** Ca 3 kết thúc 01:00 — trước giờ này vẫn thuộc ngày kinh doanh hôm trước */
 export const FNB_BUSINESS_DAY_END_HOUR = 1;
@@ -183,4 +194,54 @@ export const SHIFT_LABELS: Record<ShiftNo, string> = {
   1: "Ca 1",
   2: "Ca 2",
   3: "Ca 3",
+};
+
+
+export interface ShiftCountDisplayGroup {
+  key: string;
+  parentLabel?: string;
+  rows: Array<{ item: FnbShiftCountFormItem; label: string }>;
+}
+
+/**
+ * The shift-count API currently sends a flattened "parent - child" display name.
+ * Group only repeated, exact prefixes within one category, and keep original
+ * names/IDs on every row for search, accessibility and persistence.
+ */
+export const groupShiftCountVariants = (
+  items: FnbShiftCountFormItem[],
+  search = "",
+): ShiftCountDisplayGroup[] => {
+  const parsed = items.map((item) => {
+    const separator = item.itemName.indexOf(" - ");
+    const parent = separator > 0 ? item.itemName.slice(0, separator).trim() : "";
+    const child = separator > 0 ? item.itemName.slice(separator + 3).trim() : "";
+    return { item, parent: parent && child ? parent : "", child };
+  });
+  const counts = new Map<string, number>();
+  for (const { parent } of parsed) {
+    if (parent) counts.set(parent, (counts.get(parent) ?? 0) + 1);
+  }
+
+  const keyword = search.trim().toLocaleLowerCase("vi");
+  const groups = new Map<string, ShiftCountDisplayGroup>();
+  for (const { item, parent, child } of parsed) {
+    if (keyword && !item.itemName.toLocaleLowerCase("vi").includes(keyword)) continue;
+    const grouped = parent && (counts.get(parent) ?? 0) > 1;
+    const key = grouped ? `parent:${parent}` : `item:${item.itemId}`;
+    let label = item.itemName;
+    if (grouped) {
+      label = child;
+      // Avoid repeating the group name in "Sting - Sting dâu", for example.
+      const prefix = parent.toLocaleLowerCase("vi") + " ";
+      if (child.toLocaleLowerCase("vi").startsWith(prefix)) {
+        const suffix = child.slice(parent.length).trim();
+        if (suffix) label = suffix.charAt(0).toLocaleUpperCase("vi") + suffix.slice(1);
+      }
+    }
+    const existing = groups.get(key);
+    if (existing) existing.rows.push({ item, label });
+    else groups.set(key, { key, parentLabel: grouped ? parent : undefined, rows: [{ item, label }] });
+  }
+  return [...groups.values()];
 };
