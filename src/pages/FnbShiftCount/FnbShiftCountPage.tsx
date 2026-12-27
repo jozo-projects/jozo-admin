@@ -27,12 +27,14 @@ import {
   formItemsFromResponse,
   isFnbBusinessDate,
   resolveShiftsForBusinessDay,
+  SHIFT_LABELS,
 } from "./utils";
 
 const FnbShiftCountPage = () => {
   const isAdmin = useIsAdmin();
   const { queryConfig, setQueryConfig } = useFnbShiftCountQueryConfig();
   const isEntryTab = queryConfig.tab === "entry";
+  const [hasPendingCount, setHasPendingCount] = useState(false);
   const [lockingShiftNo, setLockingShiftNo] = useState<ShiftNo | null>(null);
 
   const dateParams = useMemo(
@@ -167,6 +169,7 @@ const FnbShiftCountPage = () => {
     (record: NonNullable<typeof shiftCount>) => {
       setQueryConfig({
         tab: "entry",
+        shiftView: "all",
         date: dayjs(record.businessDate).format("YYYY-MM-DD"),
       });
     },
@@ -174,31 +177,34 @@ const FnbShiftCountPage = () => {
   );
 
   return (
-    <Page>
+    <Page className="gap-2 md:gap-3">
       <PageHeader
         title="Kiểm kê số lượng tồn"
-        description="Nhập mở ca / kết ca theo 3 ca trong ngày và đối chiếu với hệ thống bán hàng"
+        showSeparator={false}
         icon={ClipboardList}
       />
 
       <Tabs
         value={queryConfig.tab}
-        onValueChange={(value) => setQueryConfig({ tab: value })}
+        onValueChange={(value) => { if (!hasPendingCount) setQueryConfig({ tab: value }); }}
       >
-        <TabsList>
-          <TabsTrigger value="entry">Kiểm kê</TabsTrigger>
-          {isAdmin && <TabsTrigger value="history">Lịch sử</TabsTrigger>}
-        </TabsList>
+        {isAdmin && (
+          <TabsList className="h-9">
+            <TabsTrigger value="entry">Kiểm kê</TabsTrigger>
+            <TabsTrigger value="history" disabled={hasPendingCount}>Lịch sử</TabsTrigger>
+          </TabsList>
+        )}
 
-        <TabsContent value="entry" className="mt-6 space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Bộ lọc</CardTitle>
-            </CardHeader>
-            <CardContent>
+        <TabsContent value="entry" className="mt-1.5 space-y-2 sm:space-y-3">
+          {/* The app's sticky top bar is h-14; keep filters directly below it. */}
+          <Card className="sticky top-14 z-20 bg-card shadow-sm">
+            <CardContent className="p-2">
               <ShiftCountFilters
                 date={queryConfig.date}
                 search={queryConfig.search}
+                shiftView={queryConfig.shiftView}
+                dateChangeDisabled={hasPendingCount}
+                onShiftViewChange={(shiftView) => setQueryConfig({ shiftView })}
                 onDateChange={(date) => setQueryConfig({ date })}
                 onSearchChange={(search) => setQueryConfig({ search })}
               />
@@ -207,12 +213,15 @@ const FnbShiftCountPage = () => {
 
           <ShiftCountSummary summary={shiftCount?.summary} isAdmin={isAdmin} />
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Bảng kiểm kê</CardTitle>
-            </CardHeader>
-            <CardContent>
+          <Card className="relative z-0">
+            <CardTitle className="sr-only">
+              {queryConfig.shiftView === "all" ? "Bảng kiểm kê cả ngày" : queryConfig.shiftView === "day" ? "Thông tin cả ngày" : `Kiểm kê · ${SHIFT_LABELS[Number(queryConfig.shiftView) as ShiftNo]}`}
+            </CardTitle>
+            <CardContent className="min-w-0 p-2">
               <ShiftCountGrid
+                key={queryConfig.date}
+                view={queryConfig.shiftView}
+                onPendingChange={setHasPendingCount}
                 items={formItems}
                 shifts={resolvedShifts}
                 dayItemsEditable={dayItemsEditable}

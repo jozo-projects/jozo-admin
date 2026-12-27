@@ -7,6 +7,9 @@ import type {
 
 export type FnbShiftCountTab = "entry" | "history";
 
+export const SHIFT_COUNT_VIEWS = ["1", "2", "3", "all", "day"] as const;
+export type ShiftCountView = (typeof SHIFT_COUNT_VIEWS)[number];
+
 export type ShiftCountField = "openingCount" | "closingCount";
 
 export interface ShiftCountCellValue {

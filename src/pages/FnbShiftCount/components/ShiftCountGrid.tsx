@@ -20,12 +20,14 @@ import {
 import dayjs from "@/lib/dayjs";
 import { cn } from "@/lib/utils";
 import { Loader2, Lock, LockOpen } from "lucide-react";
-import type { FnbShiftCountFormItem, ShiftCountField } from "../types";
+import type { FnbShiftCountFormItem, ShiftCountField, ShiftCountView } from "../types";
 import {
   SHIFT_LABELS,
   SHIFT_NUMBERS,
   formatVariance,
+  getVisibleShifts,
   groupFormItemsByCategory,
+  groupShiftCountVariants,
   isShortageVariance,
   parseCountInput,
 } from "../utils";
@@ -35,6 +37,7 @@ const SAVE_DEBOUNCE_MS = 1000;
 type DayField = "totalStockIn" | "note";
 
 interface ShiftCountGridProps {
+  view: ShiftCountView;
   items: FnbShiftCountFormItem[];
   shifts?: Record<ShiftNo, IShiftMeta>;
   dayItemsEditable: boolean;
@@ -53,6 +56,7 @@ interface ShiftCountGridProps {
     field: DayField,
     value: number | string,
   ) => void | Promise<void>;
+  onPendingChange?: (pending: boolean) => void;
   onLockShift?: (shiftNo: ShiftNo) => void | Promise<void>;
   onUnlockShift?: (shiftNo: ShiftNo) => void | Promise<void>;
 }
@@ -71,13 +75,15 @@ const inputRefKey = (
   return `${itemId}-day-${nav.field}`;
 };
 
-const NAV_ORDER: NavigableField[] = [
-  ...SHIFT_NUMBERS.flatMap((shiftNo) => [
+const getNavOrder = (view: ShiftCountView): NavigableField[] => [
+  ...getVisibleShifts(view).flatMap((shiftNo) => [
     { type: "shift" as const, shiftNo, field: "openingCount" as const },
     { type: "shift" as const, shiftNo, field: "closingCount" as const },
   ]),
-  { type: "day", field: "totalStockIn" },
-  { type: "day", field: "note" },
+  ...(view === "all" || view === "day" ? [
+    { type: "day" as const, field: "totalStockIn" as const },
+    { type: "day" as const, field: "note" as const },
+  ] : []),
 ];
 
 const navEquals = (a: NavigableField, b: NavigableField) => {
@@ -98,6 +104,7 @@ const shouldNavigateHorizontally = (
 };
 
 const ShiftCountGrid = ({
+  view,
   items,
   shifts,
   dayItemsEditable,
@@ -107,9 +114,15 @@ const ShiftCountGrid = ({
   lockingShiftNo,
   onShiftCellSave,
   onDayFieldSave,
+  onPendingChange,
   onLockShift,
   onUnlockShift,
 }: ShiftCountGridProps) => {
+  const fullView = view === "all";
+  const showDayFields = view === "all" || view === "day";
+  const visibleShifts = useMemo(() => getVisibleShifts(view), [view]);
+  const navOrder = useMemo(() => getNavOrder(view), [view]);
+  const columnCount = (fullView ? 2 : 1) + visibleShifts.length * 2 + (showDayFields ? 2 : 0) + (fullView && isAdmin ? 2 : 0);
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const debounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>(
     {},
@@ -120,7 +133,11 @@ const ShiftCountGrid = ({
   const onShiftCellSaveRef = useRef(onShiftCellSave);
   const onDayFieldSaveRef = useRef(onDayFieldSave);
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
-  const [savingCellKey, setSavingCellKey] = useState<string | null>(null);
+  const inFlightRef = useRef<Record<string, { value: number | string; token: symbol }>>({});
+  const retryRef = useRef<Record<string, () => void>>({});
+  const [pendingCells, setPendingCells] = useState<Record<string, boolean>>({});
+  const [savingCells, setSavingCells] = useState<Record<string, boolean>>({});
+  const [failedCells, setFailedCells] = useState<Record<string, boolean>>({});
 
   itemsRef.current = items;
   draftValuesRef.current = draftValues;
@@ -180,21 +197,19 @@ const ShiftCountGrid = ({
     });
   }, [items]);
 
-  const filteredItems = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-    if (!keyword) return items;
-    return items.filter((item) =>
-      item.itemName.toLowerCase().includes(keyword),
-    );
-  }, [items, search]);
-
   const groupedItems = useMemo(
-    () => groupFormItemsByCategory(filteredItems),
-    [filteredItems],
+    () => groupFormItemsByCategory(items)
+      .map((category) => ({
+        ...category,
+        displayGroups: groupShiftCountVariants(category.items, search),
+      }))
+      .filter((category) => category.displayGroups.length > 0),
+    [items, search],
   );
 
   const navigableRows = useMemo(
-    () => groupedItems.flatMap((group) => group.items),
+    () => groupedItems.flatMap((category) =>
+      category.displayGroups.flatMap((group) => group.rows.map(({ item }) => item))),
     [groupedItems],
   );
 
@@ -245,22 +260,54 @@ const ShiftCountGrid = ({
     if (debounceTimersRef.current[key]) {
       clearTimeout(debounceTimersRef.current[key]);
     }
+    setPendingCells((prev) => ({ ...prev, [key]: true }));
     debounceTimersRef.current[key] = setTimeout(() => {
       delete debounceTimersRef.current[key];
+      setPendingCells((prev) => ({ ...prev, [key]: false }));
       commit();
     }, SAVE_DEBOUNCE_MS);
   };
 
   const runSavingCell = async (
     cellKey: string,
+    value: number | string,
+    retry: () => void,
     save: () => void | Promise<void>,
   ) => {
-    setSavingCellKey(cellKey);
+    if (inFlightRef.current[cellKey]?.value === value) return;
+    const token = Symbol();
+    inFlightRef.current[cellKey] = { value, token };
+    setSavingCells((prev) => ({ ...prev, [cellKey]: true }));
+    setFailedCells((prev) => ({ ...prev, [cellKey]: false }));
+    delete retryRef.current[cellKey];
     try {
       await save();
+    } catch {
+      if (inFlightRef.current[cellKey]?.token === token) {
+        retryRef.current[cellKey] = retry;
+        setFailedCells((prev) => ({ ...prev, [cellKey]: true }));
+      }
     } finally {
-      setSavingCellKey((current) => (current === cellKey ? null : current));
+      if (inFlightRef.current[cellKey]?.token === token) {
+        delete inFlightRef.current[cellKey];
+        setSavingCells((prev) => ({ ...prev, [cellKey]: false }));
+      }
     }
+  };
+
+  const flushCell = (key: string, commit: () => void) => {
+    if (debounceTimersRef.current[key]) {
+      clearTimeout(debounceTimersRef.current[key]);
+      delete debounceTimersRef.current[key];
+      setPendingCells((prev) => ({ ...prev, [key]: false }));
+      commit();
+    }
+  };
+
+  const clearFailure = (key: string) => {
+    if (!retryRef.current[key]) return;
+    delete retryRef.current[key];
+    setFailedCells((prev) => ({ ...prev, [key]: false }));
   };
 
   const commitShiftSave = (
@@ -279,7 +326,16 @@ const ShiftCountGrid = ({
     if (!item) return;
 
     const parsed = parseCountInput(raw);
-    if (parsed === "") return;
+    if (parsed === "") {
+      // Empty is not a count. Keep previously saved value rather than implying zero.
+      setDraftValues((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      clearFailure(key);
+      return;
+    }
 
     if (
       field === "closingCount" &&
@@ -289,9 +345,9 @@ const ShiftCountGrid = ({
     }
 
     const saved = item.shifts[shiftNo][field];
-    if (saved === parsed) return;
+    if (saved === parsed && !inFlightRef.current[key]) { clearFailure(key); return; }
 
-    void runSavingCell(key, () =>
+    void runSavingCell(key, parsed, () => commitShiftSave(itemId, shiftNo, field), () =>
       onShiftCellSaveRef.current(itemId, shiftNo, field, parsed),
     );
   };
@@ -307,23 +363,23 @@ const ShiftCountGrid = ({
     if (field === "totalStockIn") {
       const parsed = parseCountInput(raw);
       if (parsed === "") {
-        if (item.totalStockIn !== "") {
-          void runSavingCell(key, () =>
+        if (item.totalStockIn !== "" || inFlightRef.current[key]) {
+          void runSavingCell(key, 0, () => commitDaySave(itemId, field), () =>
             onDayFieldSaveRef.current(itemId, field, 0),
           );
         }
         return;
       }
-      if (item.totalStockIn === parsed) return;
-      void runSavingCell(key, () =>
+      if (item.totalStockIn === parsed && !inFlightRef.current[key]) { clearFailure(key); return; }
+      void runSavingCell(key, parsed, () => commitDaySave(itemId, field), () =>
         onDayFieldSaveRef.current(itemId, field, parsed),
       );
       return;
     }
 
     const trimmed = raw.trim();
-    if (trimmed === item.note) return;
-    void runSavingCell(key, () =>
+    if (trimmed === item.note && !inFlightRef.current[key]) { clearFailure(key); return; }
+    void runSavingCell(key, trimmed, () => commitDaySave(itemId, field), () =>
       onDayFieldSaveRef.current(itemId, field, trimmed),
     );
   };
@@ -335,6 +391,7 @@ const ShiftCountGrid = ({
     value: string,
   ) => {
     const key = inputRefKey(item.itemId, { type: "shift", shiftNo, field });
+    draftValuesRef.current = { ...draftValuesRef.current, [key]: value };
     setDraftValues((prev) => ({ ...prev, [key]: value }));
     scheduleDebounced(key, () =>
       commitShiftSave(item.itemId, shiftNo, field),
@@ -347,6 +404,7 @@ const ShiftCountGrid = ({
     value: string,
   ) => {
     const key = inputRefKey(item.itemId, { type: "day", field });
+    draftValuesRef.current = { ...draftValuesRef.current, [key]: value };
     setDraftValues((prev) => ({ ...prev, [key]: value }));
     scheduleDebounced(key, () => commitDaySave(item.itemId, field));
   };
@@ -361,23 +419,24 @@ const ShiftCountGrid = ({
   const focusNextInput = useCallback(
     (itemId: string, currentNav: NavigableField) => {
       const currentIndex = navigableRows.findIndex((item) => item.itemId === itemId);
-      const columnIndex = NAV_ORDER.findIndex((nav) =>
+      const columnIndex = navOrder.findIndex((nav) =>
         navEquals(nav, currentNav),
       );
 
       if (currentIndex < 0 || columnIndex < 0) return;
 
-      const nextColumnIndex = columnIndex + 1;
-      if (nextColumnIndex < NAV_ORDER.length) {
-        focusInput(itemId, NAV_ORDER[nextColumnIndex]);
-        return;
+      for (let row = currentIndex; row < navigableRows.length; row++) {
+        for (let col = row === currentIndex ? columnIndex + 1 : 0; col < navOrder.length; col++) {
+          const nextItemId = navigableRows[row].itemId;
+          const nextField = navOrder[col];
+          if (inputRefs.current[inputRefKey(nextItemId, nextField)]) {
+            focusInput(nextItemId, nextField);
+            return;
+          }
+        }
       }
-
-      const nextItem = navigableRows[currentIndex + 1];
-      if (!nextItem) return;
-      focusInput(nextItem.itemId, NAV_ORDER[0]);
     },
-    [focusInput, navigableRows],
+    [focusInput, navigableRows, navOrder],
   );
 
   const focusAdjacentInput = useCallback(
@@ -387,7 +446,7 @@ const ShiftCountGrid = ({
       direction: "up" | "down" | "left" | "right",
     ) => {
       const rowIndex = navigableRows.findIndex((item) => item.itemId === itemId);
-      const colIndex = NAV_ORDER.findIndex((nav) =>
+      const colIndex = navOrder.findIndex((nav) =>
         navEquals(nav, currentNav),
       );
       if (rowIndex < 0 || colIndex < 0) return false;
@@ -411,12 +470,12 @@ const ShiftCountGrid = ({
       }
 
       if (nextRow < 0 || nextRow >= navigableRows.length) return false;
-      if (nextCol < 0 || nextCol >= NAV_ORDER.length) return false;
+      if (nextCol < 0 || nextCol >= navOrder.length) return false;
 
-      focusInput(navigableRows[nextRow].itemId, NAV_ORDER[nextCol]);
+      focusInput(navigableRows[nextRow].itemId, navOrder[nextCol]);
       return true;
     },
-    [focusInput, navigableRows],
+    [focusInput, navigableRows, navOrder],
   );
 
   const handleInputKeyDown = useCallback(
@@ -466,7 +525,7 @@ const ShiftCountGrid = ({
   ) => {
     const nav: NavigableField = { type: "shift", shiftNo, field };
     const cellKey = inputRefKey(item.itemId, nav);
-    const isSaving = savingCellKey === cellKey;
+    const isSaving = savingCells[cellKey];
     const isLocked = shifts?.[shiftNo]?.locked;
     const shiftEditable = isShiftEditable(shiftNo);
     const openingMissing =
@@ -490,16 +549,22 @@ const ShiftCountGrid = ({
             type="number"
             min={0}
             inputMode="numeric"
+            enterKeyHint="next"
             value={getShiftDisplayValue(item, shiftNo, field)}
             onChange={(event) =>
               handleShiftChange(item, shiftNo, field, event.target.value)
             }
+            onBlur={() => flushCell(cellKey, () => commitShiftSave(item.itemId, shiftNo, field))}
+            aria-label={`${item.itemName} · ${SHIFT_LABELS[shiftNo]} · ${field === "openingCount" ? "Mở ca" : "Kết ca"}`}
+            aria-invalid={failedCells[cellKey] || undefined}
             onKeyDown={(event) => handleInputKeyDown(event, item.itemId, nav)}
             className={cn(
-              "h-10 rounded-none border-0 bg-transparent text-center shadow-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+              fullView ? "h-10" : "h-12 text-base",
+              "rounded-none border-0 bg-transparent px-1 text-center shadow-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
               isSaving && "opacity-60",
+              failedCells[cellKey] && "bg-destructive/10",
             )}
-            placeholder="0"
+            placeholder="—"
           />
         ) : (
           <div
@@ -531,7 +596,7 @@ const ShiftCountGrid = ({
   ) => {
     const nav: NavigableField = { type: "day", field };
     const cellKey = inputRefKey(item.itemId, nav);
-    const isSaving = savingCellKey === cellKey;
+    const isSaving = savingCells[cellKey];
 
     if (field === "note") {
       return (
@@ -548,12 +613,17 @@ const ShiftCountGrid = ({
               onChange={(event) =>
                 handleDayChange(item, field, event.target.value)
               }
+              onBlur={() => flushCell(cellKey, () => commitDaySave(item.itemId, field))}
+              aria-label={`${item.itemName} · Ghi chú cả ngày`}
+              aria-invalid={failedCells[cellKey] || undefined}
               onKeyDown={(event) =>
                 handleInputKeyDown(event, item.itemId, nav)
               }
               className={cn(
-                "h-10 rounded-none border-0 bg-transparent px-2 shadow-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+                fullView ? "h-10" : "h-12 text-base",
+                "rounded-none border-0 bg-transparent px-2 shadow-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
                 isSaving && "opacity-60",
+                failedCells[cellKey] && "bg-destructive/10",
               )}
               placeholder="Ghi chú..."
             />
@@ -576,16 +646,22 @@ const ShiftCountGrid = ({
             type="number"
             min={0}
             inputMode="numeric"
+            enterKeyHint="next"
             value={getDayDisplayValue(item, field)}
             onChange={(event) =>
               handleDayChange(item, field, event.target.value)
             }
+            onBlur={() => flushCell(cellKey, () => commitDaySave(item.itemId, field))}
+            aria-label={`${item.itemName} · Nhập thêm cả ngày`}
+            aria-invalid={failedCells[cellKey] || undefined}
             onKeyDown={(event) => handleInputKeyDown(event, item.itemId, nav)}
             className={cn(
-              "h-10 rounded-none border-0 bg-transparent text-center shadow-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+              fullView ? "h-10" : "h-12 text-base",
+              "rounded-none border-0 bg-transparent px-1 text-center shadow-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
               isSaving && "opacity-60",
+              failedCells[cellKey] && "bg-destructive/10",
             )}
-            placeholder="0"
+            placeholder="—"
           />
         ) : (
           <div className="flex h-10 items-center justify-center">
@@ -646,10 +722,10 @@ const ShiftCountGrid = ({
         <TooltipTrigger asChild>
           <button
             type="button"
-            disabled={!clickable || isProcessing}
+            disabled={!clickable || isProcessing || Object.keys(pendingCells).some((key) => pendingCells[key] && key.includes(`-s${shiftNo}-`)) || Object.keys(inFlightRef.current).some((key) => key.includes(`-s${shiftNo}-`)) || Object.keys(retryRef.current).some((key) => key.includes(`-s${shiftNo}-`))}
             onClick={onClick}
             className={cn(
-              "inline-flex h-6 w-6 items-center justify-center rounded transition-colors",
+              "inline-flex h-8 w-8 items-center justify-center rounded transition-colors sm:h-6 sm:w-6",
               clickable
                 ? "hover:bg-background/80 cursor-pointer"
                 : "cursor-default",
@@ -668,6 +744,21 @@ const ShiftCountGrid = ({
     );
   };
 
+  const isSaving = Object.values(savingCells).some(Boolean);
+  const hasFailed = Object.values(failedCells).some(Boolean);
+  const hasPending = Object.values(pendingCells).some(Boolean) || isSaving || hasFailed;
+  useEffect(() => {
+    onPendingChange?.(hasPending);
+  }, [hasPending, onPendingChange]);
+  useEffect(() => {
+    if (!hasPending) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasPending]);
   let rowNumber = 0;
 
   if (isLoading) {
@@ -688,50 +779,55 @@ const ShiftCountGrid = ({
 
   return (
     <TooltipProvider delayDuration={150}>
-    <div className="space-y-4">
-      <div className="max-h-[min(70vh,720px)] overflow-auto rounded-md border shadow-sm">
-        <table className="w-full min-w-[1280px] border-collapse text-sm">
+    <div className="space-y-2 sm:space-y-4">
+      <div className="flex min-h-5 flex-wrap items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+        {hasFailed ? <><span className="text-destructive">Có ô chưa lưu được.</span><button type="button" className="rounded border px-3 py-1 font-medium text-destructive" onClick={() => Object.values(retryRef.current).forEach((retry) => retry())}>Thử lưu lại</button></> : hasPending ? <span>Đang lưu...</span> : <span>Tự lưu sau khi nhập hoặc chuyển ô</span>}
+        {view === "day" && <span>· Dùng chung cho cả 3 ca</span>}
+      </div>
+      <div className={cn("rounded-md border shadow-sm", fullView ? "max-h-[min(70vh,720px)] overflow-auto" : "min-w-0 overflow-hidden")}>
+        <table className={cn("w-full border-collapse text-sm", fullView ? "min-w-[1280px]" : "table-fixed")}>
           <thead>
             <tr className="bg-muted">
-              <th
+              {fullView && <th
                 rowSpan={2}
                 className="sticky left-0 top-0 z-30 w-12 border-b border-r bg-muted px-2 py-2 text-center font-semibold shadow-[1px_1px_0_0_hsl(var(--border))]"
               >
                 #
-              </th>
+              </th>}
               <th
-                rowSpan={2}
-                className="sticky left-12 top-0 z-30 min-w-[200px] border-b border-r bg-muted px-3 py-2 text-left font-semibold shadow-[1px_1px_0_0_hsl(var(--border))]"
+                rowSpan={visibleShifts.length ? 2 : 1}
+                className={cn("border-b border-r bg-muted px-2 py-2 text-left font-semibold", fullView ? "sticky left-12 top-0 z-30 min-w-[200px] px-3 shadow-[1px_1px_0_0_hsl(var(--border))]" : view === "day" ? "w-[36%]" : "w-[44%]")}
               >
                 Tên món
               </th>
-              {SHIFT_NUMBERS.map((shiftNo) => {
+              {visibleShifts.map((shiftNo) => {
                 const isLocked = shifts?.[shiftNo]?.locked;
                 return (
                   <th
                     key={`group-${shiftNo}`}
                     colSpan={2}
                     className={cn(
-                      "sticky top-0 z-20 border-b border-r border-r-primary/20 px-2 py-1.5 font-semibold shadow-[0_1px_0_0_hsl(var(--border))]",
+                      "border-b border-r border-r-primary/20 px-2 py-1.5 font-semibold",
+                      fullView && "sticky top-0 z-20 shadow-[0_1px_0_0_hsl(var(--border))]",
                       isLocked
                         ? "bg-muted text-muted-foreground"
                         : "bg-primary/10 text-primary",
                     )}
                   >
                     <div className="flex items-center justify-center gap-1.5">
-                      <span>{SHIFT_LABELS[shiftNo]}</span>
+                      <span>{SHIFT_LABELS[shiftNo]}{isLocked ? " · Đã khóa" : ""}</span>
                       {renderShiftLockControl(shiftNo)}
                     </div>
                   </th>
                 );
               })}
-              <th
-                rowSpan={2}
-                className="sticky top-0 z-20 min-w-[90px] border-b border-r bg-amber-500/10 px-2 py-2 text-center font-semibold shadow-[0_1px_0_0_hsl(var(--border))]"
+              {showDayFields && <th
+                rowSpan={visibleShifts.length ? 2 : 1}
+                className={cn("border-b border-r bg-amber-500/10 px-1 py-2 text-center font-semibold", fullView ? "sticky top-0 z-20 min-w-[90px] shadow-[0_1px_0_0_hsl(var(--border))]" : "w-[25%]")}
               >
                 Nhập thêm
-              </th>
-              {isAdmin && (
+              </th>}
+              {fullView && isAdmin && (
                 <>
                   <th
                     rowSpan={2}
@@ -747,77 +843,97 @@ const ShiftCountGrid = ({
                   </th>
                 </>
               )}
-              <th
-                rowSpan={2}
-                className="sticky top-0 z-20 min-w-[140px] border-b bg-muted px-2 py-2 text-left font-semibold shadow-[0_1px_0_0_hsl(var(--border))]"
+              {showDayFields && <th
+                rowSpan={visibleShifts.length ? 2 : 1}
+                className={cn("border-b bg-muted px-2 py-2 text-left font-semibold", fullView && "sticky top-0 z-20 min-w-[140px] shadow-[0_1px_0_0_hsl(var(--border))]")}
               >
-                Note
-              </th>
+                Ghi chú
+              </th>}
             </tr>
-            <tr className="bg-muted">
-              {SHIFT_NUMBERS.map((shiftNo) => (
+            {visibleShifts.length > 0 && <tr className="bg-muted">
+              {visibleShifts.map((shiftNo) => (
                 <Fragment key={`sub-${shiftNo}`}>
-                  <th className="sticky top-[41px] z-20 min-w-[72px] border-b border-r bg-primary/5 px-1 py-1.5 text-center text-xs font-medium text-primary shadow-[0_1px_0_0_hsl(var(--border))]">
+                  <th className={cn("border-b border-r bg-primary/5 px-1 py-2 text-center text-xs font-medium text-primary", fullView && "sticky top-[41px] z-20 min-w-[72px] shadow-[0_1px_0_0_hsl(var(--border))]")}>
                     Mở ca
                   </th>
-                  <th className="sticky top-[41px] z-20 min-w-[72px] border-b border-r border-r-primary/20 bg-primary/5 px-1 py-1.5 text-center text-xs font-medium text-primary shadow-[0_1px_0_0_hsl(var(--border))]">
+                  <th className={cn("border-b border-r border-r-primary/20 bg-primary/5 px-1 py-2 text-center text-xs font-medium text-primary", fullView && "sticky top-[41px] z-20 min-w-[72px] shadow-[0_1px_0_0_hsl(var(--border))]")}>
                     Kết ca
                   </th>
                 </Fragment>
               ))}
-            </tr>
+            </tr>}
           </thead>
           <tbody>
             {groupedItems.map((group) => (
               <Fragment key={group.category}>
                 <tr className="bg-accent/40">
                     <td
-                      colSpan={isAdmin ? 12 : 10}
+                      colSpan={columnCount}
                       className="sticky left-0 z-10 border-b px-3 py-2 text-left text-xs font-bold uppercase tracking-wide"
                   >
                     {group.label}
                   </td>
                 </tr>
-                {group.items.map((item) => {
-                  rowNumber += 1;
-                  const isShortage = isShortageVariance(item.variance);
+                {group.displayGroups.map((displayGroup) => (
+                  <Fragment key={displayGroup.key}>
+                    {displayGroup.parentLabel && (
+                      <tr className="bg-muted/60">
+                        <td colSpan={columnCount} className="border-b border-t px-2 py-1.5 text-sm font-semibold text-foreground">
+                          <span className="sticky left-2">{displayGroup.parentLabel}</span>
+                        </td>
+                      </tr>
+                    )}
+                    {displayGroup.rows.map(({ item, label }) => {
+                      rowNumber += 1;
+                      const isShortage = isShortageVariance(item.variance);
 
-                  return (
-                    <tr key={item.itemId} className="group hover:bg-muted/30">
-                      <td className="sticky left-0 z-10 border-b border-r bg-background px-2 py-0 text-center text-muted-foreground group-hover:bg-muted/30">
-                        {rowNumber}
-                      </td>
-                      <td className="sticky left-12 z-10 border-b border-r bg-background px-3 py-2 font-medium group-hover:bg-muted/30">
-                        {item.itemName}
-                      </td>
-                      {SHIFT_NUMBERS.map((shiftNo) => (
-                        <Fragment key={`${item.itemId}-${shiftNo}`}>
-                          {renderShiftCell(item, shiftNo, "openingCount", false)}
-                          {renderShiftCell(item, shiftNo, "closingCount", true)}
-                        </Fragment>
-                      ))}
-                      {renderDayCell(item, "totalStockIn")}
-                      {isAdmin && (
-                        <>
-                          <td className="border-b border-r px-2 py-2 text-center text-muted-foreground">
-                            {item.systemSold ?? "—"}
-                          </td>
+                      return (
+                        <tr key={item.itemId} className="group hover:bg-muted/30">
+                          {fullView && <td className="sticky left-0 z-10 border-b border-r bg-background px-2 py-0 text-center text-muted-foreground group-hover:bg-muted/30">
+                            {rowNumber}
+                          </td>}
                           <td
+                            title={item.itemName}
                             className={cn(
-                              "border-b border-r px-2 py-2 text-center font-semibold",
-                              isShortage && "bg-destructive/15 text-destructive",
+                              "border-b border-r bg-background px-2 py-2 font-medium group-hover:bg-muted/30 break-words",
+                              fullView && "sticky left-12 z-10 px-3",
+                              displayGroup.parentLabel && "pl-5 font-normal sm:pl-6",
                             )}
                           >
-                            {item.variance === undefined
-                              ? "—"
-                              : formatVariance(item.variance)}
+                            {displayGroup.parentLabel && <span aria-hidden="true" className="mr-1.5 inline-block size-1.5 rounded-full bg-muted-foreground/45 align-middle" />}
+                            <span>{label}</span>
+                            {view === "day" && isAdmin && <p className="mt-1 text-xs font-normal text-muted-foreground">Bán: {item.systemSold ?? "—"} · Lệch: <span className={cn(isShortage && "text-destructive")}>{item.variance === undefined ? "—" : formatVariance(item.variance)}</span></p>}
                           </td>
-                        </>
-                      )}
-                      {renderDayCell(item, "note")}
-                    </tr>
-                  );
-                })}
+                          {visibleShifts.map((shiftNo) => (
+                            <Fragment key={`${item.itemId}-${shiftNo}`}>
+                              {renderShiftCell(item, shiftNo, "openingCount", false)}
+                              {renderShiftCell(item, shiftNo, "closingCount", true)}
+                            </Fragment>
+                          ))}
+                          {showDayFields && renderDayCell(item, "totalStockIn")}
+                          {fullView && isAdmin && (
+                            <>
+                              <td className="border-b border-r px-2 py-2 text-center text-muted-foreground">
+                                {item.systemSold ?? "—"}
+                              </td>
+                              <td
+                                className={cn(
+                                  "border-b border-r px-2 py-2 text-center font-semibold",
+                                  isShortage && "bg-destructive/15 text-destructive",
+                                )}
+                              >
+                                {item.variance === undefined
+                                  ? "—"
+                                  : formatVariance(item.variance)}
+                              </td>
+                            </>
+                          )}
+                          {showDayFields && renderDayCell(item, "note")}
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
               </Fragment>
             ))}
           </tbody>
@@ -826,8 +942,7 @@ const ShiftCountGrid = ({
 
       {dayItemsEditable && (
         <p className="text-xs text-muted-foreground">
-          Mẹo: Dùng phím mũi tên hoặc Enter để chuyển giữa các ô. Dữ liệu tự
-          lưu sau khoảng 1 giây ngừng nhập. Chênh lệch âm (đỏ) = hụt tồn.
+          {fullView ? "Mẹo: Dùng phím mũi tên hoặc Enter để chuyển giữa các ô. Chênh lệch âm (đỏ) = hụt tồn." : view === "day" ? "Số lượng nhập thêm và ghi chú chỉ cần điền một lần cho cả ngày." : "Nhập số tồn trực tiếp. Nhập mở ca trước khi nhập kết ca. Dữ liệu tự lưu; không cần ghi lại ra ngoài."}
         </p>
       )}
     </div>
