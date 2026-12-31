@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SupportRequest } from "@/@types/SupportRequest";
-
-// Keep in sync with SupportRequest.schema.ts. expiresAt is the guest's 10s clock.
-const SUPPORT_REQUEST_ADMIN_NO_ACTION_MS = 120_000;
+import { SUPPORT_REQUEST_ADMIN_NO_ACTION_MS } from "@/constants/supportRequest";
 
 function remainingMs(deadline: number) {
   return Math.max(0, Math.min(SUPPORT_REQUEST_ADMIN_NO_ACTION_MS, deadline - Date.now()));
