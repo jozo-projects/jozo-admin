@@ -1,3 +1,4 @@
+import { AlertAudioContext, createAlertQueue, type EnqueueAlert } from "./alertAudio";
 import React, {
   createContext,
   useCallback,
@@ -182,16 +183,24 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
   children,
 }) => {
   const { user } = useAuth();
-  const { state: connectionWarnings, onSocketReady: onWarningsSocketReady } = useRoomConnectionWarnings(user?.role === "admin" || user?.role === "staff");
+  const queue = useRef<ReturnType<typeof createAlertQueue> | null>(null);
+  React.useLayoutEffect(() => {
+    if (!user?._id) return;
+    const current = createAlertQueue();
+    queue.current = current;
+    return () => {
+      queue.current = null;
+      current.abort();
+    };
+  }, [user?._id, user?.role]);
+  const enqueue = useCallback<EnqueueAlert>((source, speech) => queue.current?.(source, speech), []);
+  const { state: connectionWarnings, onSocketReady: onWarningsSocketReady } = useRoomConnectionWarnings(user?.role === "admin" || user?.role === "staff", enqueue);
   const queryClient = useQueryClient();
   const seenQuizRewards = useRef(new Set<string>());
   const onSocketReady = useCallback((socket: Socket) => {
     const cleanupWarnings = onWarningsSocketReady(socket);
     const cleanupQuiz = installQuizRewardSocket(socket, queryClient, ({ roomId }) => {
-      try {
-        const audio = new Audio("/quiz-reward-chime.wav");
-        void audio.play().catch(() => { /* Browsers may require user interaction first. */ });
-      } catch { /* Audio failure must not suppress the toast. */ }
+      enqueue("/quiz-reward-chime.wav");
       void queryClient.fetchQuery({ queryKey: ["rooms"], queryFn: roomApis.getRooms, staleTime: 60_000 })
         .then(response => {
           const room = response.data.result?.find(item => String(item._id) === roomId);
@@ -201,7 +210,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
         .catch(() => showToast({ title: "Khách đạt quà quiz", description: "Có phòng đạt quà, vui lòng kiểm tra lịch phòng." }));
     }, seenQuizRewards.current);
     return () => { cleanupQuiz(); cleanupWarnings(); };
-  }, [onWarningsSocketReady, queryClient]);
+  }, [enqueue, onWarningsSocketReady, queryClient]);
   const {
     onConnect,
     offConnect,
@@ -293,59 +302,14 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
   const [blinkingCoffeeNewOrderTables, setBlinkingCoffeeNewOrderTables] =
     useState<BlinkingMap>({});
 
-  const supportAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speak = useCallback((text: string) => enqueue(undefined, text), [enqueue]);
 
-  // Text-to-speech cho toàn app: dùng Web Speech API (tts có sẵn trong trình duyệt)
-  const speak = useCallback((text: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      console.warn("Web Speech API not supported");
-      return;
-    }
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "vi-VN";
-    utterance.rate = 1;
-    utterance.pitch = 1;
-
-    const voices = window.speechSynthesis.getVoices();
-    const vietnameseVoice = voices.find((voice) =>
-      voice.lang?.toLowerCase().startsWith("vi"),
-    );
-    if (vietnameseVoice) {
-      utterance.voice = vietnameseVoice;
-    }
-
-    // Dừng đọc cũ (nếu có) rồi đọc mới
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance);
-  }, []);
-
-  /** Phát MP3 theo map key (trim); lỗi / không có URL → TTS fallback. Dùng chung ref với mọi alert âm thanh. */
   const playMappedAlertAudio = useCallback(
-    (
-      urls: Record<string, string>,
-      rawLookupKey: string,
-      fallbackSpeakText: string,
-    ) => {
+    (urls: Record<string, string>, rawLookupKey: string, fallbackSpeakText: string) => {
       if (MUTE_SUPPORT_AND_ORDER_AUDIO) return;
-      const key = rawLookupKey.trim();
-      const url = urls[key];
-      if (!url || typeof window === "undefined") {
-        speak(fallbackSpeakText);
-        return;
-      }
-      const prev = supportAudioRef.current;
-      if (prev) {
-        prev.pause();
-        prev.currentTime = 0;
-      }
-      const audio = new Audio(url);
-      supportAudioRef.current = audio;
-      void audio.play().catch(() => {
-        speak(fallbackSpeakText);
-      });
+      enqueue(urls[rawLookupKey.trim()], fallbackSpeakText);
     },
-    [speak],
+    [enqueue],
   );
 
   const playSupportBoxAudio = useCallback(
@@ -389,23 +353,8 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
   );
 
   const playOnlineBookingAudio = useCallback(
-    (fallbackSpeakText: string) => {
-      if (typeof window === "undefined") {
-        speak(fallbackSpeakText);
-        return;
-      }
-      const prev = supportAudioRef.current;
-      if (prev) {
-        prev.pause();
-        prev.currentTime = 0;
-      }
-      const audio = new Audio(ONLINE_BOOKING_AUDIO_URL);
-      supportAudioRef.current = audio;
-      void audio.play().catch(() => {
-        speak(fallbackSpeakText);
-      });
-    },
-    [speak],
+    (text: string) => enqueue(ONLINE_BOOKING_AUDIO_URL, text),
+    [enqueue],
   );
 
   const clearSupportNotification = useCallback((roomId: string) => {
@@ -1244,7 +1193,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
 
   return (
     <RoomEventsContext.Provider value={value}>
-      {children}
+      <AlertAudioContext.Provider value={enqueue}>{children}</AlertAudioContext.Provider>
       <RoomConnectionWarnings state={connectionWarnings} />
     </RoomEventsContext.Provider>
   );

@@ -1,3 +1,4 @@
+import SupportRequestCountdown from "./SupportRequestCountdown";
 import { ICoffeeSession } from "@/@types/CoffeeSession";
 import {
   ICoffeeSessionOrderLine,
@@ -1233,20 +1234,23 @@ const RoomTimelineTable: React.FC = () => {
                     key={request.requestId}
                     type="button"
                     onClick={() => handleSupportRequestBell(request.requestId)}
-                    className="rounded-md border bg-background px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 rounded-md border bg-background px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span className="font-medium">
+                    <span className="break-all font-medium">
                       {getSupportRoomName(request.roomId)}
                     </span>
-                    <span className="ml-2 text-muted-foreground">
-                      {request.status === "pending"
-                        ? "Đang chờ"
-                        : request.status === "not_supported"
-                          ? "Chưa hỗ trợ"
-                          : "Đang xử lý"}
-                      {" · "}
-                      {dayjs(request.createdAt).format("DD/MM HH:mm")}
-                    </span>
+                    {request.status === "pending" ? (
+                      <SupportRequestCountdown request={request} />
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {request.status === "not_supported" ? "Chưa hỗ trợ" : "Đang xử lý"}
+                      </span>
+                    )}
+                    {Number.isFinite(Date.parse(request.createdAt)) && (
+                      <span className="whitespace-nowrap text-muted-foreground">
+                        {dayjs(request.createdAt).format("DD/MM HH:mm")}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>

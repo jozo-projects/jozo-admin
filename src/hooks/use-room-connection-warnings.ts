@@ -1,3 +1,4 @@
+import type { EnqueueAlert } from "@/context/alertAudio";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ROOM_DEVICE_CONNECTIONS_QUERY_KEY } from "@/hooks/use-room-device-connections";
@@ -13,38 +14,28 @@ import {
 const INITIAL_STATE: RoomConnectionWarningState = { status: "inactive", losses: [] };
 
 // Two equal clicks, distinct from the rising inbox chime.
-const playDeviceRequestSound = () => {
-  try {
-    const AudioContextCtor = window.AudioContext ||
-      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioContextCtor) return;
-    const context = new AudioContextCtor();
-    if (context.state !== "running") {
-      void context.close();
-      return;
-    }
-    for (const offset of [0, 0.16]) {
-      const start = context.currentTime + offset;
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.type = "triangle";
-      oscillator.frequency.value = 620;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.12, start + 0.005);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.07);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start(start);
-      oscillator.stop(start + 0.07);
-    }
-    window.setTimeout(() => { void context.close(); }, 500);
-  } catch {
-    // Autoplay policy may block sound until the user interacts with the page.
-  }
+const playDeviceRequestSound = (context: AudioContext) => {
+  const click = (offset: number) => {
+    const start = context.currentTime + offset;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "triangle";
+    oscillator.frequency.value = 620;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.12, start + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.07);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + 0.07);
+    return oscillator;
+  };
+  click(0);
+  return click(0.16);
 };
 
 /** Installed only on the global provider's existing socket; owns no connection. */
-export const useRoomConnectionWarnings = (canMonitorAuthorizations = false) => {
+export const useRoomConnectionWarnings = (canMonitorAuthorizations = false, enqueue?: EnqueueAlert) => {
   const [state, setState] = useState(INITIAL_STATE);
   const queryClient = useQueryClient();
   const seenRequests = useRef<Set<string> | null>(null);
@@ -73,8 +64,8 @@ export const useRoomConnectionWarnings = (canMonitorAuthorizations = false) => {
         hasNewRequest = true;
       }
     }
-    if (hasNewRequest) playDeviceRequestSound();
-  }, [authorizations.data, canMonitorAuthorizations]);
+    if (hasNewRequest) enqueue?.(playDeviceRequestSound);
+  }, [authorizations.data, canMonitorAuthorizations, enqueue]);
   const onSocketReady = useCallback((socket: Socket) => {
     const tracker = new RoomConnectionWarningTracker(setState);
     const onConnect = () => {
