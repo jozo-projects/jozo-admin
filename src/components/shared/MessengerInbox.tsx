@@ -1,3 +1,4 @@
+import { AlertAudioContext } from "@/context/alertAudio";
 import type { INotification, NotificationType } from "@/@types/Notification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CheckCheck, Inbox, Loader2, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 const MESSENGER_NOTIFICATION_TYPE =
   "messenger_message_received" as NotificationType;
@@ -39,41 +40,29 @@ const getMessengerMessageKey = (notification: INotification) => {
   return found ? String(found) : null;
 };
 
-const playMessengerChime = () => {
-  try {
-    const AudioContextCtor =
-      window.AudioContext ||
-      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioContextCtor) return;
+const playMessengerChime = (context: AudioContext) => {
+  const now = context.currentTime;
+  const playTone = (frequency: number, start: number, duration: number) => {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.15, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + duration);
+    return oscillator;
+  };
 
-    const context = new AudioContextCtor();
-    void context.resume();
-    const now = context.currentTime;
-    const playTone = (frequency: number, start: number, duration: number) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.15, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start(start);
-      oscillator.stop(start + duration);
-    };
-
-    playTone(880, now, 0.16);
-    playTone(1175, now + 0.14, 0.2);
-    window.setTimeout(() => {
-      void context.close();
-    }, 600);
-  } catch {
-    // Trình duyệt có thể chặn âm thanh trước tương tác đầu tiên của người dùng.
-  }
+  playTone(880, now, 0.16);
+  return playTone(1175, now + 0.14, 0.2);
 };
 
 export const MessengerInbox = () => {
+  const enqueue = useContext(AlertAudioContext);
   const [isOpen, setIsOpen] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -91,7 +80,7 @@ export const MessengerInbox = () => {
     const handleNewNotification = (notification: INotification) => {
       if (!isMessengerNotification(notification)) return;
 
-      playMessengerChime();
+      enqueue(playMessengerChime);
       toast({
         title: notification.title,
         description: notification.body,
@@ -106,7 +95,7 @@ export const MessengerInbox = () => {
     return () => {
       offNewNotification(handleNewNotification);
     };
-  }, [onNewNotification, offNewNotification, toast, queryClient]);
+  }, [enqueue, onNewNotification, offNewNotification, toast, queryClient]);
 
   const notifications = (notificationsData?.notifications || []).filter(
     isMessengerNotification,

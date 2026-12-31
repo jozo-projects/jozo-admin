@@ -1,3 +1,4 @@
+import SupportRequestCountdown from "./SupportRequestCountdown";
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, Clock3, Headphones, Loader2 } from "lucide-react";
 import type { SupportRequest } from "@/@types/SupportRequest";
@@ -129,7 +130,7 @@ const SupportRequestModal: React.FC<SupportRequestModalProps> = ({
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               )}
               {isPending
-                ? "Khách đang chờ xác nhận"
+                ? <SupportRequestCountdown request={request} />
                 : isNotSupported
                   ? "Chưa được hỗ trợ sau thời gian chờ"
                   : "Đã nhận hỗ trợ"}
