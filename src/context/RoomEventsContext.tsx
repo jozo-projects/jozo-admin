@@ -1,3 +1,4 @@
+import { createSupportReminders, SupportAcknowledgedContext } from "./supportReminders";
 import { AlertAudioContext, createAlertQueue, type EnqueueAlert } from "./alertAudio";
 import React, {
   createContext,
@@ -183,12 +184,19 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
   children,
 }) => {
   const { user } = useAuth();
+  const reminders = useRef<ReturnType<typeof createSupportReminders> | null>(null);
+  const stopReminder = useCallback((id: string) => reminders.current?.stop(id), []);
   const queue = useRef<ReturnType<typeof createAlertQueue> | null>(null);
   React.useLayoutEffect(() => {
     if (!user?._id) return;
     const current = createAlertQueue();
     queue.current = current;
+    if (user.role === "admin" || user.role === "staff") {
+      reminders.current = createSupportReminders(current, MUTE_SUPPORT_AND_ORDER_AUDIO);
+    }
     return () => {
+      reminders.current?.dispose();
+      reminders.current = null;
       queue.current = null;
       current.abort();
     };
@@ -268,6 +276,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
     try {
       const response = await supportRequestApis.getAllActive();
       if (sequence !== supportSyncSequence.current) return;
+      reminders.current?.reconcile(response.data.result ?? [], supportRevisions.current, revision);
       setSupportRequests((previous) =>
         mergeSupportSnapshot(previous, response.data.result ?? [], supportRevisions.current, revision),
       );
@@ -282,7 +291,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
     setSupportRequests({});
     if (canSyncSupport) void syncActiveSupportRequests();
     return () => { supportSyncSequence.current++; };
-  }, [canSyncSupport, user?._id, syncActiveSupportRequests]);
+  }, [canSyncSupport, user?._id, user?.role, syncActiveSupportRequests]);
   const [orderNotifications, setOrderNotifications] =
     useState<OrderNotificationsMap>({});
   const [giftNotifications, setGiftNotifications] =
@@ -484,7 +493,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
 
     const upsertSupportRequest = (payload: unknown) => {
       const request = normalizeSupportRequest(payload);
-      if (!request) return null;
+      if (!request || !reminders.current?.created(request)) return null;
       supportRevisions.current[request.requestId] = ++supportRevision.current;
       setSupportRequests((prev) => ({ ...prev, [request.requestId]: request }));
       return request;
@@ -498,15 +507,12 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
         title: "Yêu cầu hỗ trợ mới",
         description: `Phòng ${request.roomId} đang chờ nhân viên nhận`,
       });
-      playSupportBoxAudio(
-        request.roomId,
-        `Phòng ${request.roomId} có yêu cầu hỗ trợ mới`,
-      );
     };
 
     const handleSupportRequestUpdated = (payload: unknown) => {
       const request = normalizeSupportRequest(payload);
       if (!request) return;
+      reminders.current?.stop(request.requestId);
       supportRevisions.current[request.requestId] = ++supportRevision.current;
 
       if (["resolved", "closed"].includes(request.status)) {
@@ -542,6 +548,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
     const handleSupportRequestClosed = (payload: unknown) => {
       const request = normalizeSupportRequest(payload);
       if (!request) return;
+      reminders.current?.stop(request.requestId);
       supportRevisions.current[request.requestId] = ++supportRevision.current;
       setSupportRequests((prev) => {
         const next = { ...prev };
@@ -1193,7 +1200,11 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
 
   return (
     <RoomEventsContext.Provider value={value}>
-      <AlertAudioContext.Provider value={enqueue}>{children}</AlertAudioContext.Provider>
+      <AlertAudioContext.Provider value={enqueue}>
+        <SupportAcknowledgedContext.Provider value={stopReminder}>
+          {children}
+        </SupportAcknowledgedContext.Provider>
+      </AlertAudioContext.Provider>
       <RoomConnectionWarnings state={connectionWarnings} />
     </RoomEventsContext.Provider>
   );

@@ -72,17 +72,34 @@ function playOnce(signal: AbortSignal, source?: string | Motif, speech?: string)
 
 export function createAlertQueue() {
   const controller = new AbortController();
-  const { signal } = controller;
+  let current: AbortController | undefined;
   let tail = Promise.resolve();
-  const enqueue: EnqueueAlert = (source, speech) => {
+  const enqueue = (source?: string | Motif, speech?: string,
+    options?: { count: 1 | 2; signal: AbortSignal; deadline: number }) => {
     tail = tail.then(async () => {
-      for (let i = 0; i < 2 && !signal.aborted; i++) {
-        const played = await playOnce(signal, source, speech);
-        if (!played && source && speech && !signal.aborted) {
-          await playOnce(signal, undefined, speech);
+      const cancelled = () => controller.signal.aborted || options?.signal.aborted ||
+        (options && Date.now() >= options.deadline);
+      if (cancelled()) return;
+      const attempt = new AbortController();
+      current = attempt;
+      const cancel = () => attempt.abort();
+      options?.signal.addEventListener("abort", cancel, { once: true });
+      try {
+        for (let i = 0; i < (options?.count ?? 2) && !cancelled(); i++) {
+          const played = await playOnce(attempt.signal, source, speech);
+          if (!played && source && speech && !cancelled()) {
+            await playOnce(attempt.signal, undefined, speech);
+          }
         }
+      } finally {
+        options?.signal.removeEventListener("abort", cancel);
+        current = undefined;
       }
     }).catch(() => { /* Audio failure must not block subsequent alerts. */ });
+    return tail;
   };
-  return Object.assign(enqueue, { abort: () => controller.abort() });
+  return Object.assign(enqueue, { abort: () => {
+    controller.abort();
+    current?.abort();
+  } });
 }

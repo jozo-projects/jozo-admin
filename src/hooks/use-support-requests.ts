@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { SupportAcknowledgedContext } from "@/context/supportReminders";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import supportRequestApis from "@/apis/supportRequest.apis";
 
@@ -39,12 +41,14 @@ export const useSupportRequestHistory = (roomId?: string) =>
   });
 
 export const useAcknowledgeSupportRequest = () => {
+  const stopReminder = useContext(SupportAcknowledgedContext);
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (requestId: string) =>
       supportRequestApis.acknowledge(requestId),
     onSuccess: (response) => {
       const request = response.data.result;
+      stopReminder(request.requestId);
       queryClient.invalidateQueries({
         queryKey: SUPPORT_REQUEST_QUERY_KEYS.active(request.roomId),
       });
