@@ -204,6 +204,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
   const enqueue = useCallback<EnqueueAlert>((source, speech) => queue.current?.(source, speech), []);
   const { state: connectionWarnings, onSocketReady: onWarningsSocketReady } = useRoomConnectionWarnings(user?.role === "admin" || user?.role === "staff", enqueue);
   const queryClient = useQueryClient();
+  const replayOrders = useRef<(() => void) | null>(null);
   const seenQuizRewards = useRef(new Set<string>());
   const onSocketReady = useCallback((socket: Socket) => {
     const cleanupWarnings = onWarningsSocketReady(socket);
@@ -964,6 +965,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
     };
 
     const handleBillReconnect = () => {
+      replayOrders.current?.();
       void refreshScheduleBillAndOrder(queryClient);
       if (canSyncSupport) void syncActiveSupportRequests();
     };
@@ -1057,21 +1059,29 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
     clearOrderNotification,
   ]);
 
-  // Hydrate pending order notifications once on mount (do NOT put inside the
+  // Reconcile missed Board Game events independently (do NOT put inside the
   // socket subscription effect — useSocket helpers are new refs every render,
   // which would re-run that effect and spam this API).
   useEffect(() => {
+    if (!canSyncSupport) return;
     let cancelled = false;
 
-    const hydratePendingOrderNotifications = async () => {
+    const hydratePendingOrderNotifications = async (boardOnly = false) => {
+      const started = Date.now();
       try {
-        const response = await roomApis.getPendingOrderNotifications();
+        const response = await roomApis.getPendingOrderNotifications(boardOnly);
         const pending = response.data.result || [];
-        if (cancelled || pending.length === 0) return;
+        if (cancelled) return;
 
         setOrderNotifications((prev) => {
           const next = { ...prev };
+          const active = new Set(pending.map(item => item.orderData.orderId));
+          for (const [key, entries] of Object.entries(next)) {
+            next[key] = entries.filter(entry => !entry.orderData.boardRoomCode ||
+              entry.timestamp >= started || active.has(entry.orderData.orderId));
+          }
           pending.forEach((item) => {
+            if (boardOnly && !item.orderData.boardRoomCode) return;
             const notification = {
               roomId: item.roomId,
               message: item.message,
@@ -1097,11 +1107,20 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
     };
 
     void hydratePendingOrderNotifications();
+    const replay = () => { void hydratePendingOrderNotifications(true); };
+    replayOrders.current = replay;
+    const timer = window.setInterval(replay, 30000);
+    window.addEventListener("online", replay);
+    window.addEventListener("focus", replay);
 
     return () => {
+      replayOrders.current = null;
+      window.clearInterval(timer);
+      window.removeEventListener("online", replay);
+      window.removeEventListener("focus", replay);
       cancelled = true;
     };
-  }, []);
+  }, [canSyncSupport, user?._id]);
 
   // Clear old notifications periodically
   useEffect(() => {
@@ -1122,7 +1141,7 @@ export const RoomEventsProvider: React.FC<RoomEventsProviderProps> = ({
         const next: OrderNotificationsMap = {};
         Object.entries(prev).forEach(([roomId, notifications]) => {
           const remaining = notifications.filter(
-            (notification) => now - notification.timestamp < 10 * 60 * 1000,
+            (notification) => notification.orderData.boardRoomCode || now - notification.timestamp < 10 * 60 * 1000,
           );
           if (remaining.length > 0) {
             next[roomId] = remaining;

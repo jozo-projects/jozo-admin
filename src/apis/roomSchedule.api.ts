@@ -11,7 +11,7 @@ interface ICreateRoomScheduleRequest {
   status: RoomStatus;
   cancellationReason?: string;
   note?: string;
-  activityType?: "nintendo-switch" | "music-box" | "music-box-and-nintendo-switch";
+  activityType?: IRoomSchedule["activityType"];
   customerPhone?: string;
   giftEnabled?: boolean;
   /** Gửi `null` hoặc `""` để xóa promotion đã chọn */

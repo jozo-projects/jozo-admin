@@ -14,10 +14,26 @@ export const normalizeRoomType = (
 };
 
 export const getEffectiveScheduleRoomType = (
-  schedule: Pick<IRoomSchedule, "roomType">,
+  schedule: Pick<IRoomSchedule, "roomType" | "originalRoomType">,
   room?: Pick<IRoom, "roomType"> | null,
 ): RoomType | undefined =>
-  normalizeRoomType(schedule.roomType) ?? normalizeRoomType(room?.roomType);
+  normalizeRoomType(schedule.roomType) ??
+  normalizeRoomType(schedule.originalRoomType) ??
+  normalizeRoomType(room?.roomType);
+
+export const scheduleActivity = (
+  roomType?: string,
+  activity?: IRoomSchedule["activityType"],
+): IRoomSchedule["activityType"] => {
+  switch (normalizeRoomType(roomType)) {
+    case RoomType.BoardGame:
+      return "board-game";
+    case RoomType.Dorm:
+      return "nintendo-switch";
+    default:
+      return activity === "board-game" ? undefined : activity;
+  }
+};
 
 export const isScheduleRoomTypeEditable = (
   schedule: Pick<IRoomSchedule, "status" | "actualEndTime">,

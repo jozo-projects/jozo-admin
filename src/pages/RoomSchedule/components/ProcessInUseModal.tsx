@@ -1,3 +1,4 @@
+import { BoardOrderQr } from "@/components/modules/RoomSchedule/BoardOrderQr";
 import { OrderDetail } from "@/@types/FnbOrder";
 import type { Song } from "@/@types/RoomMusic";
 import { memberBirthdayKeys } from "@/hooks/use-member-birthday";
@@ -22,7 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PaymentMethod, RoomStatus } from "@/constants/enum";
+import { PaymentMethod, RoomStatus, RoomType } from "@/constants/enum";
 import { toast } from "@/hooks/use-toast";
 import dayjs, { parseUTCToLocal } from "@/lib/dayjs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,7 +43,8 @@ import { isRoomUnderMaintenance } from "../utils/roomStatus";
 import ScheduleMemberSection from "./ScheduleMemberSection";
 import ImagePicker from "@/components/ui/image-picker";
 import ScheduleRoomTypeSection from "./ScheduleRoomTypeSection";
-import { getRoomTypeLabel } from "../utils/scheduleRoomType";
+import ScheduleActivityField from "./ScheduleActivityField";
+import { getEffectiveScheduleRoomType, getRoomTypeLabel, scheduleActivity } from "../utils/scheduleRoomType";
 import {
   buildInvoiceGiftLines,
   getServedGiftRemainingQuota,
@@ -316,6 +318,7 @@ const ProcessInUseModal: React.FC<ProcessInUseModalProps> = ({
 
   const rooms = fetchedRooms?.data?.result || roomsData?.data.result || [];
   const room = rooms.find((room) => String(room._id) === schedule.roomId);
+  const activityRoomType = getEffectiveScheduleRoomType(schedule, room);
   const availableRooms = rooms.filter(
     (room) => room._id !== schedule.roomId && !isRoomUnderMaintenance(room),
   );
@@ -1297,17 +1300,22 @@ const ProcessInUseModal: React.FC<ProcessInUseModalProps> = ({
                   : "—"}
               </DialogDescription>
             </DialogHeader>
+            {room?.roomType === RoomType.BoardGame && schedule.roomType === RoomType.BoardGame && (
+              <BoardOrderQr key={room._id + schedule._id} roomId={room.roomId} scheduleId={schedule._id} />
+            )}
 
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium">Dịch vụ</span>
-              <Select value={schedule.activityType || ""} disabled={activityMutation.isPending || String(schedule.roomType).toLowerCase() === "dorm"} onValueChange={(value) => activityMutation.mutate(value as NonNullable<IRoomSchedule["activityType"]>)}>
-                <SelectTrigger aria-label="Dịch vụ" className="w-full sm:w-64"><SelectValue placeholder="Chưa xác định" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="music-box">Music Box</SelectItem>
-                  <SelectItem value="nintendo-switch">Nintendo Switch</SelectItem>
-                  <SelectItem value="music-box-and-nintendo-switch">Hát và chơi Nintendo Switch</SelectItem>
-                </SelectContent>
-              </Select>
+              <ScheduleActivityField roomType={activityRoomType} loading={!activityRoomType && isLoadingRooms}>
+                <Select value={scheduleActivity(activityRoomType, schedule.activityType) || ""} disabled={activityMutation.isPending} onValueChange={(value) => value && activityMutation.mutate(value as NonNullable<IRoomSchedule["activityType"]>)}>
+                  <SelectTrigger aria-label="Dịch vụ" className="w-full sm:w-64"><SelectValue placeholder="Chưa xác định" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="music-box">Music Box</SelectItem>
+                    <SelectItem value="nintendo-switch">Nintendo Switch</SelectItem>
+                    <SelectItem value="music-box-and-nintendo-switch">Hát và chơi Nintendo Switch</SelectItem>
+                  </SelectContent>
+                </Select>
+              </ScheduleActivityField>
             </div>
 
             <div className="mb-4 flex min-h-10 items-center justify-between gap-3 rounded-md border px-3">
