@@ -70,6 +70,21 @@ const OrderDetailsModal: React.FC<OrderDetailsModalProps> = ({
     },
   });
 
+  const [confirmCancel, setConfirmCancel] = React.useState(false);
+  const cancel = useMutation({
+    mutationFn: async (order: OrderData) => {
+      const response = await fnbOrderApis.cancelBoardOrder(roomId, order.orderId);
+      if (!response.data.success) throw new Error("Không thể hủy đơn");
+    },
+    onSuccess: async (_, order) => {
+      await refreshScheduleBillAndOrder(queryClient, order.customerInfo.roomScheduleId);
+      toast({title: "Đã hủy đơn và hoàn kho"});
+      onOrderServed?.();
+      onClose();
+    },
+    onError: () => toast({ title: "Chưa thể hủy đơn. Hãy kiểm tra trạng thái phục vụ.", variant: "destructive" }),
+  });
+
   const handleMarkAsServed = () => {
     if (orderData) {
       markAsServed(orderData);
@@ -143,6 +158,7 @@ const OrderDetailsModal: React.FC<OrderDetailsModalProps> = ({
                 >
                   <div className="flex-1">
                     <div className="font-medium text-gray-900">{item.name}</div>
+                    {orderData.boardRoomCode && item.note && <p className="break-words text-sm">{item.note}</p>}
                     <div className="text-sm text-gray-600">
                       Giá: {formatCurrency(item.price)}
                     </div>
@@ -193,13 +209,19 @@ const OrderDetailsModal: React.FC<OrderDetailsModalProps> = ({
           </div>
 
           {/* Action buttons */}
-          <div className="flex justify-end gap-3 pt-4">
+          <div className="flex flex-wrap justify-end gap-3 pt-4">
+            {orderData.boardRoomCode && (
+              <Button variant="destructive" disabled={isPending || cancel.isPending}
+                onClick={() => confirmCancel ? cancel.mutate(orderData) : setConfirmCancel(true)}>
+                {confirmCancel ? "Xác nhận hủy và hoàn kho" : "Hủy đơn"}
+              </Button>
+            )}
             <Button variant="outline" onClick={onClose}>
               Đóng
             </Button>
             <Button
               onClick={handleMarkAsServed}
-              disabled={isPending}
+              disabled={isPending || cancel.isPending}
               className="bg-green-600 hover:bg-green-700"
             >
               {isPending ? (

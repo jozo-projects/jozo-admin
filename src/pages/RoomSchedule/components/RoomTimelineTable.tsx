@@ -180,12 +180,14 @@ type Modal =
   | null;
 
 interface OrderData {
+  boardRoomCode?: string;
   orderId: string;
   items: Array<{
     itemId: string;
     name: string;
     quantity: number;
     price: number;
+    note?: string;
   }>;
   totalAmount: number;
   customerInfo: {
@@ -778,14 +780,19 @@ const RoomTimelineTable: React.FC = () => {
       viewBlinkingRooms[room._id] = !!blinkingSupportRooms[socketRoomId];
     }
 
-    const orders = orderNotifications[socketRoomId];
+    // QR orders use the permanent room number, even if timeline rows are sorted or filtered.
+    const board = room.roomType === RoomType.BoardGame;
+    const orderKey = board ? String(room.roomId) : socketRoomId;
+    const orders = orderNotifications[orderKey]?.filter(({ orderData }) =>
+      board ? orderData.boardRoomCode === orderKey : !orderData.boardRoomCode,
+    );
     if (orders?.length) {
       viewOrderNotifications[room._id] = orders.map((order) => ({
         message: order.message,
         timestamp: order.timestamp,
         orderData: order.orderData,
       }));
-      viewOrderBlinkingRooms[room._id] = !!blinkingOrderRooms[socketRoomId];
+      viewOrderBlinkingRooms[room._id] = !!blinkingOrderRooms[orderKey];
     }
 
     const gift = giftNotifications[socketRoomId];
@@ -840,12 +847,11 @@ const RoomTimelineTable: React.FC = () => {
   };
 
   const handleOrderClick = (roomId: string, orderId: string) => {
-    const socketRoomId = getSocketRoomId(roomId);
-    if (!socketRoomId) return;
-    const orderNotification = orderNotifications[socketRoomId]?.find(
+    const orderNotification = viewOrderNotifications[roomId]?.find(
       (notification) => notification.orderData.orderId === orderId,
     );
-    if (orderNotification) {
+    const socketRoomId = orderNotification?.orderData.boardRoomCode ?? getSocketRoomId(roomId);
+    if (orderNotification && socketRoomId) {
       setOrderData(orderNotification.orderData);
       setOrderRoomId(socketRoomId);
       setModal("orderDetails");
@@ -1383,10 +1389,10 @@ const RoomTimelineTable: React.FC = () => {
                   const isBlinking =
                     !!blinkingSupportRooms[socketRoomId] || hasSupportRequest;
                   const orderNotificationsForRoom =
-                    orderNotifications[socketRoomId] || [];
+                    viewOrderNotifications[room._id] || [];
                   const hasOrderNotification =
                     orderNotificationsForRoom.length > 0;
-                  const isOrderBlinking = !!blinkingOrderRooms[socketRoomId];
+                  const isOrderBlinking = !!viewOrderBlinkingRooms[room._id];
                   const giftNotification = giftNotifications[socketRoomId];
                   const isMaintenance = isRoomUnderMaintenance(room);
                   const giftSchedule = giftNotification

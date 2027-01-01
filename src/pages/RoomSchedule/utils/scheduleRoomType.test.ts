@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DayType, RoomStatus, RoomType } from "@/constants/enum";
 import { addPricingSchema } from "@/utils/schema";
-import { getEffectiveScheduleRoomType, getRoomTypeForScheduleCreation, getRoomTypeLabel, getScheduleTimelineLabel, normalizeRoomType } from "./scheduleRoomType";
+import { scheduleActivity, getEffectiveScheduleRoomType, getRoomTypeForScheduleCreation, getRoomTypeLabel, getScheduleTimelineLabel, normalizeRoomType } from "./scheduleRoomType";
 
 describe("board game room type", () => {
   it("normalizes and displays the distinct type in schedules", () => {
     expect(normalizeRoomType(" Board_Game ")).toBe(RoomType.BoardGame);
     expect(getEffectiveScheduleRoomType({ roomType: RoomType.BoardGame }, { roomType: RoomType.Medium })).toBe(RoomType.BoardGame);
+    expect(getEffectiveScheduleRoomType({ originalRoomType: " BOARD_GAME " }, { roomType: RoomType.Large })).toBe(RoomType.BoardGame);
     expect(getRoomTypeLabel(RoomType.BoardGame)).toBe("Board game");
     expect(getScheduleTimelineLabel("Room 1", { roomType: RoomType.BoardGame, status: RoomStatus.Booked })).toBe("Room 1 - board game");
   });
@@ -24,4 +25,15 @@ describe("board game room type", () => {
     data.timeSlots[0].prices[0].roomType = "unknown" as RoomType;
     expect(addPricingSchema.safeParse(data).success).toBe(false);
   });
+});
+
+it("fixes Board Game and Dorm payloads without inventing a legacy music selection", () => {
+  expect(scheduleActivity(" Board_Game ", "music-box")).toBe("board-game");
+  expect(scheduleActivity("board_game")).toBe("board-game");
+  expect(scheduleActivity(" Dorm ", "music-box")).toBe("nintendo-switch");
+  expect(scheduleActivity("Medium")).toBeUndefined();
+  expect(scheduleActivity("Medium", "board-game")).toBeUndefined();
+  for (const activity of ["music-box", "nintendo-switch", "music-box-and-nintendo-switch"] as const) {
+    expect(scheduleActivity("Medium", activity)).toBe(activity);
+  }
 });

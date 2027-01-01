@@ -18,6 +18,7 @@ export interface IPendingOrderNotification {
   message: string;
   timestamp: number;
   orderData: {
+    boardRoomCode?: string;
     orderId: string;
     items: Array<{ itemId: string; name: string; quantity: number; price: number }>;
     totalAmount: number;
@@ -36,9 +37,10 @@ const roomApis = {
   getRooms: () => {
     return http.get<HTTPResponse<IRoom[]>>(`${ROOM_CONTROLLER}`);
   },
-  getPendingOrderNotifications: () => {
+  getPendingOrderNotifications: (boardOnly = false) => {
     return http.get<HTTPResponse<IPendingOrderNotification[]>>(
-      `${ROOM_CONTROLLER}/order-notifications/pending`
+      `${ROOM_CONTROLLER}/order-notifications/pending`,
+      { params: boardOnly ? { mode: "board_game" } : undefined },
     );
   },
   updateRoom: (payload: IRoom) => {

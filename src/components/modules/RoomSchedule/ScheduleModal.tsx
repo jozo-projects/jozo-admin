@@ -1,3 +1,6 @@
+import ScheduleActivityField from "@/pages/RoomSchedule/components/ScheduleActivityField";
+import { BoardOrderQr } from "./BoardOrderQr";
+import { toast } from "@/hooks/use-toast";
 import http from "@/utils/http";
 import { IRoom } from "@/@types/Room";
 import { useBirthdayCheckout } from "@/hooks/use-member-birthday";
@@ -48,6 +51,8 @@ import { RoomStatus, RoomType } from "@/constants/enum";
 import { useGetStandardPromotions } from "@/hooks/promotion";
 import useAuth from "@/hooks/useAuth";
 import {
+  getEffectiveScheduleRoomType,
+  scheduleActivity,
   getRoomTypeForBooking,
   getRoomTypeForScheduleCreation,
   getRoomTypeLabel,
@@ -96,7 +101,7 @@ const buildScheduleSchema = (requirePeopleCount: boolean) =>
         (value) => !value || isValidMemberPhone(value),
         "SĐT phải có 10–11 số và bắt đầu bằng 0",
       ),
-    activityType: z.enum(["nintendo-switch", "music-box", "music-box-and-nintendo-switch"]).optional(),
+    activityType: z.enum(["nintendo-switch", "music-box", "music-box-and-nintendo-switch", "board-game"]).optional(),
     note: z.string().max(200).optional(),
     giftEnabled: z.boolean().optional(),
     promotionId: z.string().optional(),
@@ -155,9 +160,10 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const gameStart = dayjs(`${startDateValue}T${startTimeValue}`);
   const rawGameEnd = dayjs(`${endDateValue}T${endTimeValue}`);
   const gameEnd = rawGameEnd.isValid() && gameStart.isValid() && !rawGameEnd.isAfter(gameStart) ? rawGameEnd.add(1, "day") : rawGameEnd;
+  const activityRoomType = watch("roomType") ?? normalizeRoomType(room?.roomType);
   const gameAvailability = useQuery({
     queryKey: ["game-availability", startDateValue, startTimeValue, endDateValue, endTimeValue, scheduleId],
-    enabled: isOpen && gameStart.isValid() && gameEnd.isValid() && gameEnd.isAfter(gameStart),
+    enabled: isOpen && !scheduleActivity(activityRoomType) && gameStart.isValid() && gameEnd.isValid() && gameEnd.isAfter(gameStart),
     queryFn: async () => (await http.get<{ enabled: boolean }>("/bookings/game-config", { params: { startTime: gameStart.toISOString(), endTime: gameEnd.toISOString(), exclude: scheduleId } })).data.enabled,
   });
   const statusValue = watch("status");
@@ -234,19 +240,15 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
       setValue("endTime", end.format("HH:mm"));
       setValue("status", schedule.status as RoomStatus);
       setValue("note", schedule.note ?? "");
-      setValue("activityType", schedule.activityType);
+      const type = getEffectiveScheduleRoomType(schedule, room);
+      setValue("roomType", type);
+      setValue("activityType", scheduleActivity(type, schedule.activityType));
       setValue("customerPhone", schedule.customerPhone ?? "");
       setValue("giftEnabled", schedule.giftEnabled ?? false);
       setValue("promotionId", schedule.promotionId ?? "");
-      if (schedule.roomType) {
-        const normalized = normalizeRoomType(schedule.roomType);
-        if (normalized) {
-          setValue("roomType", normalized);
-        }
-      }
       setIsEndTimeModified(true);
     }
-  }, [scheduleId, schedule, isOpen, setValue]);
+  }, [scheduleId, schedule, room?.roomType, isOpen, setValue]);
 
   const [scheduleError, setScheduleError] = useState("");
   const { mutate: updateSchedule, isPending: isUpdating } = useMutation({
@@ -266,7 +268,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const { mutateAsync: createSchedule, isPending: isCreating } = useMutation({
     mutationFn: (payload: ICreateRoomScheduleRequest) =>
       roomsScheduleApis.createSchedule(payload),
-    onSuccess: async (response) => {
+    onSuccess: async (response, payload) => {
       // response.data.result là roomSchedule vừa tạo
       const roomScheduleId = response?.data?.result;
       console.log("roomScheduleId", roomScheduleId);
@@ -280,6 +282,15 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
           });
         } catch (err) {
           console.error("Tạo order thất bại:", err);
+        }
+      }
+      if (room && roomScheduleId && normalizeRoomType(room.roomType) === RoomType.BoardGame &&
+          [RoomStatus.Booked, RoomStatus.InUse].includes(payload.status)) {
+        try {
+          const { data } = await http.post<{ pin: string }>(`/client/board-game/${room.roomId}/pin`, { scheduleId: roomScheduleId });
+          toast({ title: `Đã tạo lịch Board Game · PIN ${data.pin}`, description: "Xem lại PIN bất cứ lúc nào trong chi tiết booking." });
+        } catch {
+          toast({ title: "Đã tạo lịch Board Game", description: "Mở chi tiết booking để lấy mã PIN." });
         }
       }
       onClose();
@@ -297,7 +308,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
   useEffect(() => {
     if (!scheduleId && room && isOpen) {
       setValue("roomType", normalizeRoomType(room.roomType));
-      setValue("activityType", room.roomType === RoomType.Dorm ? "nintendo-switch" : "music-box");
+      setValue("activityType", scheduleActivity(room.roomType, "music-box"));
       setValue("peopleCount", undefined);
       setValue("use4Mic", false);
       prevPeopleCountRef.current = undefined;
@@ -442,7 +453,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
       endTime: endTimeISO,
       status: values.status,
       note: values.note,
-      activityType: values.activityType,
+      activityType: scheduleActivity(bookingRoomType, values.activityType),
       customerPhone: values.customerPhone?.trim() || undefined,
       ...(birthday.checked ? { birthdayDraft: birthday.scheduleDraft } : {}),
       giftEnabled: values.giftEnabled,
@@ -478,7 +489,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
           endTime: endTimeISO,
           status: values.status,
           note: values.note,
-          activityType: values.activityType,
+          activityType: scheduleActivity(values.roomType, values.activityType),
           customerPhone: values.customerPhone?.trim() || "",
           birthdayDraft: birthday.scheduleDraft,
           giftEnabled: values.giftEnabled,
@@ -488,7 +499,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
         if (
           canEditScheduleRoomType &&
           values.roomType &&
-          values.roomType !== schedule?.roomType
+          values.roomType !== normalizeRoomType(schedule?.roomType)
         ) {
           updatePayload.roomType = values.roomType;
         }
@@ -557,8 +568,31 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-6">
                 <div className="flex flex-col gap-4">
+                {isOpen && room && normalizeRoomType(room.roomType) === RoomType.BoardGame && (
+                  <BoardOrderQr key={room._id + scheduleId + schedule?.status} roomId={room.roomId}
+                    scheduleId={schedule?.status === RoomStatus.Booked || schedule?.status === RoomStatus.InUse ? scheduleId : undefined} />
+                )}
                 {scheduleError && <p role="alert" className="text-destructive">{scheduleError}</p>}
-                <FormField control={control} name="activityType" render={({ field }) => <FormItem><FormLabel>Dịch vụ</FormLabel><Select value={field.value} onValueChange={field.onChange} disabled={room?.roomType === RoomType.Dorm}><FormControl><SelectTrigger><SelectValue placeholder="Chọn dịch vụ" /></SelectTrigger></FormControl><SelectContent><SelectItem value="music-box">Music Box</SelectItem><SelectItem value="nintendo-switch" disabled={gameAvailability.data !== true}>Nintendo Switch {gameAvailability.data === false ? "(hết máy)" : ""}</SelectItem><SelectItem value="music-box-and-nintendo-switch" disabled={gameAvailability.data !== true}>Hát và chơi Nintendo Switch {gameAvailability.data === false ? "(hết máy)" : ""}</SelectItem></SelectContent></Select><FormMessage /></FormItem>} />
+                <FormField
+                  control={control}
+                  name="activityType"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Dịch vụ</FormLabel>
+                      <ScheduleActivityField roomType={activityRoomType} loading={!!scheduleId && !schedule}>
+                        <Select value={scheduleActivity(activityRoomType, field.value) ?? ""} onValueChange={(value) => value && field.onChange(value)}>
+                          <FormControl><SelectTrigger><SelectValue placeholder="Chọn dịch vụ" /></SelectTrigger></FormControl>
+                          <SelectContent>
+                            <SelectItem value="music-box">Music Box</SelectItem>
+                            <SelectItem value="nintendo-switch" disabled={gameAvailability.data !== true}>Nintendo Switch {gameAvailability.data === false ? "(hết máy)" : ""}</SelectItem>
+                            <SelectItem value="music-box-and-nintendo-switch" disabled={gameAvailability.data !== true}>Hát và chơi Nintendo Switch {gameAvailability.data === false ? "(hết máy)" : ""}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </ScheduleActivityField>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
                 <div className="grid grid-cols-2 gap-2 sm:gap-3">
                   <FormField
                     control={control}
@@ -785,7 +819,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
                           Size
                         </FormLabel>
                         <Select
-                          onValueChange={field.onChange}
+                          onValueChange={(value) => value && field.onChange(value)}
                           value={field.value}
                         >
                           <FormControl>
@@ -820,7 +854,7 @@ const ScheduleModal: React.FC<ScheduleModalProps> = ({
                           Loại phòng
                         </FormLabel>
                         <Select
-                          onValueChange={field.onChange}
+                          onValueChange={(value) => value && field.onChange(value)}
                           value={field.value}
                         >
                           <FormControl>

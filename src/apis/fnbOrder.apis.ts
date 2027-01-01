@@ -174,6 +174,8 @@ const fnbOrderApis = {
       }));
   },
   // Mark order as served
+  cancelBoardOrder: (roomId: string, orderId: string) =>
+    http.post<{success: boolean}>(`/client/board-game/${roomId}/orders/${orderId}/cancel`),
   markOrderAsServed: (roomId: string, orderId: string) => {
     return http.post<
       HTTPResponse<{ success?: boolean; message?: string; orderId?: string }> & {

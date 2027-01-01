@@ -1,3 +1,4 @@
+import { BoardOrderQr } from "@/components/modules/RoomSchedule/BoardOrderQr";
 import { IRoom, IRoomSchedule } from "@/@types/Room";
 import { useScheduleBirthday } from "@/hooks/use-schedule-birthday";
 import { ScheduleBirthdayBenefits } from "@/components/modules/ScheduleBirthdayBenefits";
@@ -41,7 +42,8 @@ import ScheduleDatePicker from "./ScheduleDatePicker";
 import ScheduleMemberSection from "./ScheduleMemberSection";
 import ImagePicker from "@/components/ui/image-picker";
 import ScheduleRoomTypeSection from "./ScheduleRoomTypeSection";
-import { getRoomTypeLabel } from "../utils/scheduleRoomType";
+import ScheduleActivityField from "./ScheduleActivityField";
+import { getEffectiveScheduleRoomType, getRoomTypeLabel, scheduleActivity } from "../utils/scheduleRoomType";
 import { showApiValidationErrorToast } from "@/utils/apiValidationError";
 import fnbMenuApis from "@/apis/fnbMenu.apis";
 import fnbOrderApis from "@/apis/fnbOrder.apis";
@@ -389,6 +391,7 @@ const ProcessBookedModal: React.FC<ProcessBookedModalProps> = ({
     []) as unknown as MenuItem[];
   const rooms = (roomsData?.data?.result || []) as IRoom[];
   const currentRoom = rooms.find((room) => room._id === schedule.roomId);
+  const activityRoomType = getEffectiveScheduleRoomType(schedule, currentRoom);
   const availableRooms = rooms.filter(
     (room) => room._id !== schedule.roomId && !isRoomUnderMaintenance(room),
   );
@@ -835,22 +838,27 @@ const ProcessBookedModal: React.FC<ProcessBookedModalProps> = ({
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-6">
             <div className="flex flex-col gap-4">
+              {isOpen && currentRoom && String(currentRoom.roomType).trim().toLowerCase() === "board_game" && String(schedule.roomType ?? currentRoom.roomType).trim().toLowerCase() === "board_game" && (
+                <BoardOrderQr key={currentRoom._id + schedule._id} roomId={currentRoom.roomId} scheduleId={schedule._id} />
+              )}
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium">Dịch vụ</span>
-                <Select
-                  value={schedule.activityType || ""}
-                  disabled={activityMutation.isPending || String(schedule.roomType).toLowerCase() === "dorm"}
-                  onValueChange={(value) => activityMutation.mutate(value as NonNullable<IRoomSchedule["activityType"]>)}
-                >
-                  <SelectTrigger aria-label="Dịch vụ" className="h-9">
-                    <SelectValue placeholder="Chưa xác định" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="music-box">Music Box</SelectItem>
-                    <SelectItem value="nintendo-switch">Nintendo Switch</SelectItem>
-                    <SelectItem value="music-box-and-nintendo-switch">Hát và chơi Nintendo Switch</SelectItem>
-                  </SelectContent>
-                </Select>
+                <ScheduleActivityField roomType={activityRoomType} loading={!activityRoomType && isLoadingRooms}>
+                  <Select
+                    value={scheduleActivity(activityRoomType, schedule.activityType) || ""}
+                    disabled={activityMutation.isPending}
+                    onValueChange={(value) => value && activityMutation.mutate(value as NonNullable<IRoomSchedule["activityType"]>)}
+                  >
+                    <SelectTrigger aria-label="Dịch vụ" className="h-9">
+                      <SelectValue placeholder="Chưa xác định" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="music-box">Music Box</SelectItem>
+                      <SelectItem value="nintendo-switch">Nintendo Switch</SelectItem>
+                      <SelectItem value="music-box-and-nintendo-switch">Hát và chơi Nintendo Switch</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </ScheduleActivityField>
               </div>
               <ScheduleMemberSection
                 inputId="booked-member-phone"
